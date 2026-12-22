@@ -3,190 +3,299 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Sky Color Forecast — when to step outside</title>
-<meta name="description" content="Predicts the most colorful sunrises and sunsets near you using cloud, humidity, and visibility data from Open-Meteo." />
+<title>Sky Color Forecast - when to look up</title>
+<meta name="description" content="Tells you when a colorful sunrise or sunset is likely where you are, and how sure the forecast is. Free, no account." />
 <style>
+  /* ---- Tokens ---- */
   :root{
     --bg-top:#0b1026;
     --bg-mid:#1a1340;
     --bg-bot:#3a1d52;
     --ink:#f6f1e6;
-    /* FIXED: --muted bumped from #bbb1c9 (contrast ~2.8:1) to #d4cce0 (~4.6:1 on darkest bg) */
-    --muted:#d4cce0;
-    --card:rgba(255,255,255,0.09);
-    --card-border:rgba(255,255,255,0.18);
+    --ink-2:#d9d2e4;                      /* secondary text */
+    --panel:rgba(20,14,46,0.80);          /* dark enough for 4.5:1 text over the glow */
+    --card:rgba(26,19,58,0.72);
+    --line:rgba(255,255,255,0.18);
     --accent:#ffb86b;
     --accent-2:#ff7a90;
-    --good:#7ce6a8;
-    --ok:#ffd277;
-    --meh:#ff9a76;
-    --bad:#9aa0b3;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --on-accent:#1c0f1f;
+    --focus:#ffe3bd;
+    /* Verdicts, best to worst: bright gold fading to dusk grey. The steps get
+       darker in order, so the ranking survives color blindness. */
+    --likely:#ffbf5e;
+    --good:#f58a6c;
+    --possible:#b57aa8;
+    --unlikely:#7a789c;
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
+
+  /* ---- Page ---- */
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;min-height:100%}
+  html{background:var(--bg-bot)}          /* shows when a phone overscrolls past the gradient */
   body{
     color:var(--ink);
     background:
-      radial-gradient(1200px 600px at 70% -10%, #ff7a90 0%, transparent 60%),
-      radial-gradient(1000px 500px at 10% 10%, #ffb86b 0%, transparent 55%),
+      radial-gradient(1200px 600px at 70% -10%, rgba(255,122,144,0.62) 0%, transparent 60%),
+      radial-gradient(1000px 500px at 10% 10%, rgba(255,184,107,0.38) 0%, transparent 55%),
       linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 45%, var(--bg-bot) 100%);
-    background-attachment: fixed;
+    background-attachment:fixed;
     min-height:100vh;
   }
-  [dir="rtl"] .wrap{direction:rtl}
   .wrap{max-width:980px;margin:0 auto;padding:28px 18px 64px}
+  .hide{display:none !important}
+  .num{font-variant-numeric:tabular-nums}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  h2,h3,h4,p,dl,dd,ul{margin:0}
   header h1{font-size:clamp(26px,4vw,42px);margin:0 0 6px;letter-spacing:-0.02em}
-  /* FIXED: subtitle contrast improved */
-  header p.sub{margin:0;color:#d4cce0;font-size:15px;line-height:1.5}
+  header p{max-width:68ch;color:#f3edf6;font-size:15px;line-height:1.5}
+
+  /* ---- Search controls ---- */
   .controls{
-    margin-top:22px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;
-    background:var(--card);border:1px solid var(--card-border);border-radius:14px;padding:12px;
-    backdrop-filter: blur(8px);
+    margin-top:20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+    background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;
+    position:relative;z-index:2;          /* keeps the suggestions above the panels below */
   }
-  .controls input[type=text]{
-    flex:1 1 220px;min-width:180px;padding:10px 12px;border-radius:10px;border:1px solid var(--card-border);
-    background:rgba(0,0,0,0.25);color:var(--ink);font-size:15px;outline:none;
+  .suggestions{flex:1 1 240px;position:relative}
+  .controls input{
+    width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(0,0,0,0.25);color:var(--ink);font:inherit;font-size:16px;
   }
-  .controls input[type=text]::placeholder{color:#b0a8bf}
+  .controls input::placeholder{color:#b9b1c8}
   .controls button, .controls select{
-    appearance:none;border:1px solid var(--card-border);background:rgba(255,255,255,0.08);
-    color:var(--ink);padding:10px 14px;border-radius:10px;font-size:14px;cursor:pointer;
-    transition:transform .05s ease, background .15s ease;
-    font-family: inherit;
+    appearance:none;border:1px solid var(--line);background-color:rgba(255,255,255,0.08);
+    color:var(--ink);padding:10px 14px;border-radius:10px;font:inherit;font-size:14px;cursor:pointer;
+    transition:background-color .15s ease;
   }
-  .controls button:hover, .controls select:hover{background:rgba(255,255,255,0.14)}
-  .controls button:active{transform:translateY(1px)}
-  .controls button.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:#1c0f1f;font-weight:600}
-  .controls select{padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(-45deg,transparent 50%,var(--ink) 50%);background-position:calc(100% - 14px) 52%,calc(100% - 8px) 52%;background-size:6px 6px,6px 6px;background-repeat:no-repeat}
-  .controls select option{background:#1a1340;color:var(--ink)}
-  /* FIXED: status text contrast improved */
-  .status{margin-top:10px;font-size:13px;color:#d4cce0;min-height:18px}
-  /* FIXED: place text contrast improved */
-  .place{margin-top:18px;font-size:14px;color:#d4cce0}
-  .place strong{color:var(--ink);font-weight:600}
-
-  .top-pick{
-    margin-top:18px;border-radius:18px;padding:18px;border:1px solid var(--card-border);
-    background:linear-gradient(135deg, rgba(255,184,107,0.18), rgba(255,122,144,0.18));
+  .controls button:hover, .controls select:hover{background-color:rgba(255,255,255,0.16)}
+  .controls button.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--on-accent);font-weight:600}
+  .controls button.primary:hover{filter:brightness(1.07)}
+  .controls select{
+    padding-inline-end:30px;
+    background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(-45deg,transparent 50%,var(--ink) 50%);
+    background-position:calc(100% - 17px) 52%,calc(100% - 11px) 52%;background-size:6px 6px;background-repeat:no-repeat;
   }
-  .top-pick .label{font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#ffd9b8}
-  .top-pick .when{font-size:clamp(20px,3vw,28px);margin:6px 0 0;font-weight:600}
-  .top-pick .score-row{display:flex;align-items:baseline;gap:14px;margin-top:6px;flex-wrap:wrap}
-  .top-pick .score-row .big{font-size:48px;font-weight:700;line-height:1}
-  .top-pick .score-row .of{font-size:20px;color:#ffd9b8;font-weight:600;margin-left:-8px}
-  .top-pick .score-row .quality{font-size:18px;color:var(--ink);opacity:0.92}
-  /* FIXED: range text lightened for better contrast */
-  .top-pick .range{margin-top:6px;color:#ffe8d0;font-size:14px}
-
-  .grid{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
-  .card{
-    background:var(--card);border:1px solid var(--card-border);border-radius:14px;padding:14px;
-    backdrop-filter: blur(8px);
-  }
-  /* FIXED: card heading contrast improved from #cfc3da to #e0d8ec */
-  .card h3{margin:0;font-size:14px;letter-spacing:0.12em;text-transform:uppercase;color:#e0d8ec}
-  /* FIXED: day subtitle contrast improved */
-  .card .day{margin-top:2px;font-size:13px;color:#cec8d8}
-  .event{display:flex;justify-content:space-between;align-items:flex-end;margin-top:10px;gap:10px}
-  .event .time{font-size:22px;font-weight:600}
-  .event .score{
-    font-size:22px;font-weight:700;padding:4px 10px;border-radius:10px;
-    background:rgba(255,255,255,0.08);border:1px solid var(--card-border);
-  }
-  .quality-tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;margin-top:6px}
-  .q-spec{background:rgba(124,230,168,0.18);color:#bcf2d3}
-  .q-vib {background:rgba(255,210,119,0.20);color:#ffe4ae}
-  .q-ple {background:rgba(255,184,107,0.20);color:#ffd0a3}
-  .q-med {background:rgba(255,154,118,0.22);color:#ffc1a8}
-  .q-drab{background:rgba(154,160,179,0.25);color:#dde0ea}
-  /* FIXED: meta text contrast improved from --muted to explicit brighter value */
-  .meta{margin-top:10px;font-size:12px;color:#cec8d8;line-height:1.5}
-  .meta b{color:#ede5f8;font-weight:600}
-  .bar{height:6px;background:rgba(255,255,255,0.08);border-radius:999px;overflow:hidden;margin-top:10px}
-  .bar > span{display:block;height:100%;background:linear-gradient(90deg,#9aa0b3,#ffb86b,#ff7a90);}
-  .diag{margin-top:8px;font-size:12px;color:#cec8d8;line-height:1.6}
-  .diag b{color:#ede5f8;font-weight:600}
-  .stability-tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;margin-left:2px;vertical-align:1px}
-  .s-high{background:rgba(124,230,168,0.18);color:#bcf2d3}
-  .s-med {background:rgba(255,210,119,0.20);color:#ffe4ae}
-  .s-low {background:rgba(255,154,118,0.22);color:#ffc1a8}
-  .top-pick .diag{margin-top:8px;color:#ffe8d0;font-size:13px}
-  .top-pick .diag b{color:var(--ink)}
-
-  details.science{margin-top:24px;background:var(--card);border:1px solid var(--card-border);border-radius:14px;padding:14px}
-  details.science summary{cursor:pointer;font-weight:600}
-  /* FIXED: science paragraph contrast improved */
-  details.science p{color:#cec8d8;font-size:14px;line-height:1.6}
-  details.science code{background:rgba(0,0,0,0.3);padding:1px 6px;border-radius:6px;font-size:12px;color:#e0d8f4}
-
-  /* FIXED: footer contrast improved */
-  footer{margin-top:28px;color:#cec8d8;font-size:12px;text-align:center;line-height:1.6}
-  footer a{color:#ffd9b8}
-
-  .suggestions{
-    position:relative;
-  }
+  [dir="rtl"] .controls select{background-position:11px 52%,17px 52%}
+  .controls select option{background:var(--bg-mid);color:var(--ink)}
   .suggest-list{
-    position:absolute;left:0;right:0;top:calc(100% + 6px);
-    background:#1a1340;border:1px solid var(--card-border);border-radius:10px;
-    list-style:none;padding:6px;margin:0;z-index:10;max-height:240px;overflow:auto;
+    position:absolute;inset-inline:0;top:calc(100% + 6px);
+    background:var(--bg-mid);border:1px solid var(--line);border-radius:10px;
+    list-style:none;padding:6px;max-height:240px;overflow:auto;
     box-shadow:0 8px 24px rgba(0,0,0,0.35);
   }
-  /* FIXED: suggestion list items have explicit readable color */
-  .suggest-list li{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#f6f1e6}
-  .suggest-list li:hover, .suggest-list li[aria-selected="true"]{background:rgba(255,255,255,0.08)}
-  .hide{display:none}
-  .err{color:#ffb1b1}
+  .suggest-list li{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+  .suggest-list li:hover{background:rgba(255,255,255,0.10)}
+
+  /* ---- Place and status ---- */
+  .context{margin-top:16px;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;color:#ece5f2;font-size:14px;line-height:1.5;min-height:21px}
+  .place:empty{display:none}
+  .place strong{color:var(--ink);font-size:17px;font-weight:650}
+  .status.err{color:#ffd0d0}
+
+  /* ---- Results ---- */
+  .results{transition:opacity .15s ease}
+  .results[aria-busy="true"]{opacity:0.45}
+  .icon{width:1.35em;height:1.35em;flex:none;vertical-align:-0.3em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  /* Verdict pill. Four steps that differ in fill, border and filled dots, not
+     only in color. Long words wrap instead of overflowing. */
+  .pill{
+    display:inline-flex;align-items:center;gap:7px;max-width:100%;
+    padding:4px 11px;border-radius:14px;border:1.5px solid transparent;
+    font-size:13px;font-weight:650;line-height:1.3;overflow-wrap:anywhere;
+  }
+  .dots{display:inline-flex;gap:3px;flex:none}
+  .dots i{width:6px;height:6px;border-radius:50%;border:1.3px solid currentColor}
+  .dots i.on{background:currentColor}
+  .pill.v-likely{background:var(--likely);color:var(--on-accent)}
+  .pill.v-good{background:rgba(245,138,108,0.30);border-color:var(--good);color:#ffe2d8}
+  .pill.v-possible{border-color:var(--possible);color:#ecd3e6}
+  .pill.v-unlikely{background:rgba(122,120,156,0.22);color:#d5d3e2;font-weight:500}
+
+  /* ---- Decision panel ---- */
+  .picks{margin-top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .pick{
+    border:1px solid var(--line);border-radius:18px;padding:20px 22px;
+    background:var(--panel);display:flex;flex-direction:column;
+  }
+  .pick.v-likely, .pick.v-good{
+    border-color:rgba(255,191,94,0.55);
+    background:linear-gradient(150deg, rgba(255,184,107,0.24), rgba(255,122,144,0.16) 55%, transparent), var(--panel);
+  }
+  .pick.solo, .pick-note{grid-column:1/-1}
+  .pick-label{font-size:14px;font-weight:600;color:#ffd9b8;line-height:1.35}
+  .pick-when{margin-top:6px;font-size:clamp(19px,2.4vw,23px);font-weight:650;line-height:1.35}
+  .pick-when .icon{color:var(--accent);margin-inline-end:4px}
+  .pick-when span{white-space:nowrap}
+  .pick-chance{display:flex;align-items:center;gap:16px;margin:12px 0 14px}
+  .pick-chance .big{font-size:80px;font-weight:750;line-height:1;letter-spacing:-0.035em;word-spacing:-0.12em;white-space:nowrap}
+  .v-unlikely .big{color:#c3bfd6}
+  .pick-chance .caption{margin-top:7px;font-size:14px;color:var(--ink-2);line-height:1.35}
+  .pick-reason{font-size:16px;line-height:1.5}
+  .pick-window{margin-top:8px;font-size:14px;color:var(--ink-2);line-height:1.55}
+  .pick-window b, .pick-window dd{color:var(--ink);font-weight:650;white-space:nowrap}
+  dl.pick-window{display:flex;flex-wrap:wrap;gap:0 12px}
+  .pick .trend, .pick .early-note{margin-top:8px;font-size:14px}
+  .pick-note{padding:14px 22px;background:var(--panel);border:1px solid var(--line);border-radius:14px;font-size:15px;line-height:1.5}
+  .pick-note .icon{color:var(--likely);margin-inline-end:6px}
+  .trend{color:var(--ink-2);line-height:1.45}
+  .trend .icon{width:1.1em;height:1.1em;vertical-align:-0.18em;margin-inline-end:4px}
+  .trend.up{color:#ffd9a0}
+  .early-note{color:#dcd3ec;line-height:1.45}
+  .hatch{
+    display:inline-block;width:11px;height:11px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px;
+    background:repeating-linear-gradient(135deg,#cfc6e2 0 2px,transparent 2px 4.5px);
+  }
+
+  /* ---- Timeline strip ---- */
+  .timeline{margin-top:14px;padding:16px 18px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+  .section-title{font-size:15px;font-weight:650;line-height:1.4}
+  .strip{list-style:none;display:flex;gap:2px;margin:10px -6px 0;padding:4px 4px 6px;overflow-x:auto}
+  .strip-day{flex:var(--n) 1 0;min-width:min-content;text-align:center}
+  .strip-day + .strip-day{border-inline-start:1px solid rgba(255,255,255,0.12)}
+  .strip-cols{display:flex;justify-content:center}
+  .strip-name{display:block;margin-top:4px;font-size:12px;color:var(--ink-2);white-space:nowrap;padding:0 2px}
+  .col{
+    appearance:none;background:none;border:0;border-radius:10px;color:var(--ink);font:inherit;cursor:pointer;
+    flex:1 1 0;min-width:29px;max-width:72px;padding:18px 0 6px;position:relative;
+    display:flex;flex-direction:column;align-items:center;gap:5px;
+  }
+  .col:hover{background:rgba(255,255,255,0.08)}
+  .col:focus-visible{outline-offset:-2px}
+  .col .pct{font-size:12px;letter-spacing:-0.02em;word-spacing:-0.1em;white-space:nowrap}
+  .col .track{width:min(26px,70%);height:92px;display:flex;align-items:flex-end;background:rgba(255,255,255,0.07);border-radius:4px}
+  .col .fill{width:100%;min-height:3px;border-radius:4px 4px 0 0;background:var(--v)}
+  .col .icon{width:19px;height:19px;color:var(--ink-2)}
+  .col.early .fill{opacity:0.85;background:repeating-linear-gradient(135deg,var(--v) 0 3px,rgba(20,14,46,0.55) 3px 5.5px)}
+  .col.best{background:rgba(255,191,94,0.16);box-shadow:inset 0 0 0 2px var(--likely)}
+  .col.best .pct{font-weight:750}
+  .col .star{position:absolute;top:3px;width:14px;height:14px;color:var(--likely);fill:currentColor}
+  .v-likely{--v:var(--likely)} .v-good{--v:var(--good)} .v-possible{--v:var(--possible)} .v-unlikely{--v:var(--unlikely)}
+  .key{list-style:none;padding:0;margin-top:8px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink-2);line-height:1.5}
+  .swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:5px;background:var(--v);vertical-align:-1px}
+
+  /* ---- Day cards ---- */
+  .grid{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px;align-items:start}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 6px}
+  .card > header{padding:6px 8px 2px;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+  .card h3{font-size:17px;font-weight:650}
+  .card .date{font-size:13px;color:var(--ink-2)}
+  .event{padding:10px 8px 12px;border-radius:10px;scroll-margin:16px;transition:background-color .6s ease, box-shadow .6s ease}
+  .event + .event{margin-top:6px;border-start-start-radius:0;border-start-end-radius:0;border-top:1px solid rgba(255,255,255,0.14)}
+  .event + .event.early{border-top-style:dashed}
+  .event.flash{background:rgba(255,191,94,0.18);box-shadow:inset 0 0 0 2px var(--likely);transition:none}
+  .event-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .event-head h4{font-size:15px;font-weight:600;line-height:1.35}
+  .event-head h4 .icon{color:var(--accent)}
+  .event-head .time{white-space:nowrap}
+  .event-head .chance{font-size:22px;font-weight:700;white-space:nowrap}
+  .event .pill{font-size:12px;padding:2px 9px;margin-top:5px}
+  .best-tag{margin-top:6px;font-size:12px;font-weight:600;color:#ffd79a;line-height:1.4}
+  .best-tag .icon{fill:currentColor;width:1.2em;height:1.2em;vertical-align:-0.22em;margin-inline-end:3px}
+  .bar{display:flex;gap:2px;height:8px;margin-top:10px}
+  .bar span{border-radius:2px;background:var(--b)}
+  .event.early .bar{opacity:0.7}
+  .b-colorful{--b:#ffbf5e} .b-some{--b:#b8708f} .b-plain{--b:rgba(200,196,222,0.30)}
+  .split{list-style:none;padding:0;margin-top:5px;display:flex;flex-wrap:wrap;gap:0 9px;font-size:12px;line-height:1.55;color:var(--ink-2)}
+  .split .swatch{width:8px;height:8px;border-radius:2px;margin-inline-end:4px;background:var(--b)}
+  .event .reason{margin-top:8px;font-size:14px;line-height:1.45}
+  .event .trend, .event .early-note{margin-top:5px;font-size:13px}
+  .event .early-note:first-child{margin:0 0 8px}
+  .facts{margin-top:9px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+  .facts dd{color:var(--ink);display:flex;flex-wrap:wrap;gap:0 5px;letter-spacing:-0.01em}
+  .facts dd span{white-space:nowrap}
+
+  /* ---- Explanation and footer ---- */
+  .science{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .science summary{cursor:pointer;font-weight:600}
+  .science p{margin-top:12px;max-width:76ch;color:var(--ink-2);font-size:14px;line-height:1.6}
+  .science b{color:var(--ink)}
+  .science code{background:rgba(0,0,0,0.3);padding:1px 6px;border-radius:6px;font-size:12px;overflow-wrap:anywhere}
+  footer{margin-top:28px;color:var(--ink-2);font-size:12px;text-align:center;line-height:1.6}
+  footer a{color:#ffd9b8}
+
+  /* ---- Phones ---- */
+  @media (max-width:720px){
+    .wrap{padding:20px 12px 48px}
+    /* Once there is a forecast, the answer matters more than the introduction. */
+    .has-forecast header p[data-i18n="app.subtitle"]{display:none}
+    .controls{margin-top:14px;padding:10px;gap:8px}
+    .suggestions{flex-basis:180px}
+    .controls button, .controls select{padding-inline:11px;font-size:13px}
+    .controls select{flex:1 1 auto;padding-inline-end:26px}
+    .picks{grid-template-columns:minmax(0,1fr);gap:10px}
+    .pick-chance{gap:14px}
+    .pick-chance .big{font-size:56px}
+    .pick{padding:16px}
+    .pick-note{padding:12px 16px}
+    .timeline{padding:14px 10px}
+    .strip{margin-inline:-6px}
+    .col .pct{font-size:11px}
+  }
+  /* One forecast across the full width: number beside the explanation. */
+  @media (min-width:721px){
+    .pick.solo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:32px;align-items:center}
+    .pick.solo .pick-chance{margin-bottom:0}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important}
+  }
 </style>
 </head>
 <body>
+<!-- Icons: one sun on the horizon, arrow up for sunrise and down for sunset. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sunrise" viewBox="0 0 24 24"><path d="M12 9V2.5M9 5.5l3-3 3 3M6.5 17a5.5 5.5 0 0 1 11 0M2 17h20M7 21h10M4 10.5l1.6 1.4M20 10.5l-1.6 1.4"/></symbol>
+  <symbol id="i-sunset" viewBox="0 0 24 24"><path d="M12 2.5V9M9 6l3 3 3-3M6.5 17a5.5 5.5 0 0 1 11 0M2 17h20M7 21h10M4 10.5l1.6 1.4M20 10.5l-1.6 1.4"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v15M5.5 12.5L12 19l6.5-6.5"/></symbol>
+  <symbol id="i-steady" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16"/></symbol>
+</svg>
+
 <div class="wrap">
   <header>
     <h1 data-i18n="app.title">Sky Color Forecast</h1>
-    <p class="sub" data-i18n="app.subtitle">Predicts how colorful the next several sunrises and sunsets will be at your location, using cloud cover, humidity, and visibility from Open‑Meteo. No accounts, no API keys, fully free.</p>
+    <p data-i18n="app.subtitle"></p>
   </header>
 
   <div class="controls">
-    <div class="suggestions" style="flex:1 1 240px;position:relative;">
+    <div class="suggestions">
       <input id="cityInput" type="text" autocomplete="off" />
-      <ul id="suggestList" class="suggest-list hide" role="listbox"></ul>
+      <ul id="suggestList" class="suggest-list hide"></ul>
     </div>
     <button id="searchBtn" data-i18n="button.search">Search</button>
     <button id="geoBtn" class="primary" data-i18n="button.location">📍 Use my location</button>
     <select id="langSelect" aria-label="Language"></select>
   </div>
 
-  <div id="status" class="status"></div>
-  <div id="place" class="place"></div>
+  <div class="context">
+    <div id="place" class="place"></div>
+    <div id="status" class="status" role="status"></div>
+  </div>
 
-  <section id="topPick" class="top-pick hide">
-    <div class="label" data-i18n="top.label">Best window in the next 3 days</div>
-    <div class="when" id="topWhen"></div>
-    <div class="score-row">
-      <div class="big" id="topScore"></div>
-      <div class="of">/ 100</div>
-      <div class="quality" id="topQuality"></div>
-    </div>
-    <div class="diag" id="topDiag"></div>
-    <div class="range" id="topRange"></div>
-  </section>
-
-  <section id="grid" class="grid"></section>
+  <main id="results" class="results hide">
+    <div id="picks" class="picks"></div>
+    <section class="timeline" aria-labelledby="timelineTitle">
+      <h2 id="timelineTitle" class="section-title" data-i18n="timeline.label"></h2>
+      <ol id="strip" class="strip"></ol>
+      <ul id="key" class="key"></ul>
+    </section>
+    <div id="grid" class="grid"></div>
+  </main>
 
   <details class="science">
-    <summary data-i18n="science.summary">How the score is calculated</summary>
-    <p data-i18n="science.p1" data-i18n-html="1"></p>
-    <p data-i18n="science.p2" data-i18n-html="1"></p>
-    <p data-i18n="science.bullets" data-i18n-html="1"></p>
-    <p data-i18n="science.stability" data-i18n-html="1"></p>
-    <p data-i18n="science.astro"></p>
-    <p data-i18n="science.data" data-i18n-html="1"></p>
+    <summary data-i18n="science.summary">How this forecast works</summary>
+    <p data-i18n="science.p1" data-i18n-html></p>
+    <p data-i18n="science.p2" data-i18n-html></p>
+    <p data-i18n="science.p3" data-i18n-html></p>
+    <p data-i18n="science.p4" data-i18n-html></p>
+    <p data-i18n="science.data" data-i18n-html></p>
   </details>
 
   <footer>
-    <span data-i18n="footer.host">Built as a single static HTML file — host it free on GitHub Pages, Netlify, or Cloudflare Pages.</span><br/>
-    <span data-i18n="footer.credit" data-i18n-html="1">Weather &amp; astronomy: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. No tracking, no cookies.</span>
+    <span data-i18n="footer.host"></span><br/>
+    <span data-i18n="footer.credit" data-i18n-html></span>
   </footer>
 </div>
 
@@ -215,34 +324,15 @@ const RTL_LANGS = new Set(["ar"]);
 const I18N = {
   en: {
     "app.title": "Sky Color Forecast",
-    "app.subtitle": "Predicts how colorful the next several sunrises and sunsets will be at your location, using cloud cover, humidity, and visibility from Open‑Meteo. No accounts, no API keys, fully free.",
+    "app.tagline": "when to look up",
+    "app.subtitle": "Tells you when a colorful sunrise or sunset is likely where you are, and how sure the forecast is. Free, no account, no API key.",
     "search.placeholder": "Type a city (e.g., Reykjavík, Tokyo, Boise)…",
     "button.search": "Search",
     "button.location": "📍 Use my location",
-    "top.label": "Best window in the next 3 days",
-    "top.sunset": "🌇 Sunset",
-    "top.sunrise": "🌅 Sunrise",
-    "top.range": "Step outside between {0} (peak at {1}).",
+    "top.sunset": "Sunset",
+    "top.sunrise": "Sunrise",
     "place.forecast": "Forecast for <strong>{0}</strong>",
     "place.yourLocation": "your location ({0}, {1})",
-    "day.subtitle": "Sunrise & sunset color forecast",
-    "meta.window": "Window",
-    "meta.clouds": "Clouds",
-    "meta.cloudLow": "low",
-    "meta.cloudMid": "mid",
-    "meta.cloudHigh": "high",
-    "meta.humidity": "Humidity",
-    "meta.visibility": "Visibility",
-    "meta.colorPotential": "Color potential",
-    "meta.stability": "Confidence",
-    "stability.high": "high",
-    "stability.medium": "medium",
-    "stability.low": "low",
-    "quality.spectacular": "Spectacular",
-    "quality.vibrant": "Vibrant",
-    "quality.pleasant": "Pleasant",
-    "quality.mediocre": "Mediocre",
-    "quality.drab": "Drab",
     "status.start": 'Tap "Use my location" or search a city to get started.',
     "status.fetching": "Fetching forecast…",
     "status.askLocation": "Asking your browser for location…",
@@ -253,48 +343,68 @@ const I18N = {
     "status.noMatch": "No matches for {0}",
     "status.searchFail": "Search failed: {0}",
     "status.loadFail": "Couldn't load forecast. {0}",
-    "score.title": "0–100 sky color score",
-    "science.summary": "How the score is calculated",
-    "science.p1": "Vivid sunrises and sunsets need two things at once: a <b>canvas</b> of mid- and high-altitude clouds for low-angle sunlight to bounce off, and a <b>clear horizon</b> in the direction of the sun so the light can actually reach the canvas. Low clouds near you block the show; humidity and haze wash the colors out.",
-    "science.p2": "Each event gets a <b>score from 0 to 100 — higher is more vivid</b>. It's a weighted blend of five signals:",
-    "science.bullets": "• <b>Mid-level cloud cover</b> (weight 30%) — best around 30–60%.<br/>• <b>High cloud cover</b> (weight 25%) — best around 30–70%.<br/>• <b>Low cloud cover</b> (weight 20%) — penalty above ~30%, the lower the better.<br/>• <b>Humidity</b> at surface (weight 15%) — lower humidity = cleaner colors.<br/>• <b>Visibility</b> (weight 10%) — higher = more vivid.<br/><br/>Quality bands: <b>80+</b> Spectacular, <b>65–79</b> Vibrant, <b>50–64</b> Pleasant, <b>35–49</b> Mediocre, <b>0–34</b> Drab.",
-    "science.stability": "Each card also shows <b>Color potential</b> — what the score would be if the forecast is right — and <b>Confidence</b> — how much a 31-member GFS ensemble forecast (31 perturbed model runs) agrees with itself for that window. When members disagree, the displayed score is pulled toward neutral so a fragile spike can't beat a steady, agreed-upon evening. The forecast horizon is 3 days because that's the range where the ensemble agrees enough for a glance to be reliable.",
-    "science.astro": "Sunrise and sunset times come from Open-Meteo's daily astronomy fields (NOAA solar position algorithm — accurate to the minute). The viewing window is ±25 minutes around the peak time, covering golden hour through early blue hour.",
-    "science.data": "Data: <code>api.open-meteo.com</code> + <code>ensemble-api.open-meteo.com</code> (deterministic + GFS ensemble forecasts), <code>geocoding-api.open-meteo.com</code> for city search. All free, no API key, CORS-enabled.",
+    "status.updated": "Updated {0}.",
+    "status.noSun": "The sun does not rise or set here in the next 5 days, so there is nothing to forecast.",
+    "hero.next": "Next up",
+    "hero.best": "Best chance in the next 5 days",
+    "hero.chanceOf": "chance of a colorful sky",
+    "hero.window": "Look up between {0}. Color should peak around {1}.",
+    "hero.sameBest": "This is also the best chance in the next 5 days.",
+    "hero.noneGood": "No colorful skies in sight yet. Forecasts firm up as each day gets closer, so check back tomorrow.",
+    "hero.early": "Early outlook: forecasts this far ahead often change.",
+    "verdict.likely": "Likely colorful",
+    "verdict.good": "Good chance",
+    "verdict.possible": "Possible",
+    "verdict.unlikely": "Unlikely",
+    "reason.lit": "Clouds overhead, with a clear path for the low sun to light them from below.",
+    "reason.partial": "Some color is possible, but probably not across much of the sky.",
+    "reason.blocked": "Clouds toward the sun are likely to block the light.",
+    "reason.lowdeck": "Low cloud overhead is likely to hide the sky.",
+    "reason.clear": "Mostly clear: a soft glow at the horizon, but few clouds to light up.",
+    "reason.mixed": "The forecast runs disagree; it depends on where the edge of the cloud ends up.",
+    "reason.hazy": "Haze is likely to mute the colors.",
+    "trend.up": "Up from {0}% {1}",
+    "trend.down": "Down from {0}% {1}",
+    "trend.steady": "Little changed from {0}% {1}",
+    "timeline.label": "Chance of a colorful sky over the next 5 days",
+    "aria.event": "{0}, {1}: {2}% chance, {3}",
+    "bar.colorful": "colorful",
+    "bar.some": "some color",
+    "bar.plain": "plain",
+    "meta.window": "Best window",
+    "meta.clouds": "Clouds",
+    "meta.cloudLow": "low",
+    "meta.cloudMid": "mid",
+    "meta.cloudHigh": "high",
+    "meta.path": "Path to the sun",
+    "path.open": "open",
+    "path.partial": "partly blocked",
+    "path.blocked": "blocked",
+    "meta.air": "Air",
+    "air.clear": "clear",
+    "air.hazy": "hazy",
+    "air.veryHazy": "very hazy",
+    "science.summary": "How this forecast works",
+    "science.p1": "A colorful sunrise or sunset needs three things at once: <b>clouds to act as a canvas</b> (mid and high clouds work best), a <b>clear path toward the sun</b> so low-angle light can slip under those clouds and light them from below, and <b>clean air</b> so the color is not washed out. A clear sky gives only a soft glow; thick cloud toward the sun gives nothing.",
+    "science.p2": "For every sunrise and sunset, the app scores 51 runs of the ECMWF ensemble forecast, each a slightly different but plausible version of the weather. Each run is checked for cloud layers above you and at three points up to 320 km toward the sun, then adjusted for haze using an aerosol forecast. The <b>chance</b> shown comes from the share of runs that end with a colorful sky. It never reads 0% or 100%, because the method itself can be wrong.",
+    "science.p3": "<b>Likely colorful</b> means 65% or more, <b>Good chance</b> 40–64%, <b>Possible</b> 20–39%, and <b>Unlikely</b> below 20%. The bar under each forecast shows how the runs split between colorful, some color, and plain. When you come back, the app shows how each chance has moved since your last visit.",
+    "science.p4": "The viewing window runs from when the sun is just above the horizon to when it is about 4° below it, which is when clouds are lit from underneath. No model can place individual clouds, so read these as odds and not promises: a 30% day will sometimes deliver, and a 70% day will sometimes fizzle. Forecasts more than 3 days ahead are early signals only.",
+    "science.data": "Data: <code>ensemble-api.open-meteo.com</code> (ECMWF IFS ensemble, 51 members), <code>air-quality-api.open-meteo.com</code> (CAMS aerosols), and <code>geocoding-api.open-meteo.com</code> for city search. All free, no API key.",
     "footer.host": "Built as a single static HTML file — host it free on GitHub Pages, Netlify, or Cloudflare Pages.",
     "footer.credit": 'Weather &amp; astronomy: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. No tracking, no cookies.',
   },
 
   es: {
     "app.title": "Previsión del color del cielo",
-    "app.subtitle": "Predice cuán coloridos serán los próximos amaneceres y atardeceres en tu ubicación, usando nubosidad, humedad y visibilidad de Open‑Meteo. Sin cuentas, sin claves API, totalmente gratis.",
+    "app.tagline": "cuándo mirar al cielo",
+    "app.subtitle": "Te dice cuándo es probable que haya un amanecer o atardecer colorido donde estás y hasta qué punto es segura la previsión. Gratis, sin cuenta y sin clave API.",
     "search.placeholder": "Escribe una ciudad (p. ej., Reikiavik, Tokio, Boise)…",
     "button.search": "Buscar",
     "button.location": "📍 Usar mi ubicación",
-    "top.label": "Mejor ventana en los próximos 3 días",
-    "top.sunset": "🌇 Atardecer",
-    "top.sunrise": "🌅 Amanecer",
-    "top.range": "Sal entre las {0} (punto álgido a las {1}).",
+    "top.sunset": "Atardecer",
+    "top.sunrise": "Amanecer",
     "place.forecast": "Previsión para <strong>{0}</strong>",
     "place.yourLocation": "tu ubicación ({0}, {1})",
-    "day.subtitle": "Previsión de color del amanecer y atardecer",
-    "meta.window": "Ventana",
-    "meta.clouds": "Nubes",
-    "meta.cloudLow": "bajas",
-    "meta.cloudMid": "medias",
-    "meta.cloudHigh": "altas",
-    "meta.humidity": "Humedad",
-    "meta.visibility": "Visibilidad",
-    "meta.colorPotential": "Potencial de color",
-    "meta.stability": "Confianza",
-    "stability.high": "alta",
-    "stability.medium": "media",
-    "stability.low": "baja",
-    "quality.spectacular": "Espectacular",
-    "quality.vibrant": "Vibrante",
-    "quality.pleasant": "Agradable",
-    "quality.mediocre": "Mediocre",
-    "quality.drab": "Apagado",
     "status.start": 'Pulsa "Usar mi ubicación" o busca una ciudad para empezar.',
     "status.fetching": "Obteniendo previsión…",
     "status.askLocation": "Pidiendo ubicación al navegador…",
@@ -305,48 +415,68 @@ const I18N = {
     "status.noMatch": "Sin resultados para {0}",
     "status.searchFail": "Búsqueda fallida: {0}",
     "status.loadFail": "No se pudo cargar la previsión. {0}",
-    "score.title": "Puntuación de color del cielo 0–100",
-    "science.summary": "Cómo se calcula la puntuación",
-    "science.p1": "Los amaneceres y atardeceres vívidos necesitan un <b>lienzo</b> de nubes altas (cirros) y medias (altocúmulos / altoestratos) donde rebotar la luz rasante, pero también un <b>horizonte despejado</b> en dirección al sol para que esa luz llegue a las nubes. Las nubes bajas cercanas bloquean el espectáculo.",
-    "science.p2": "Para cada amanecer/atardecer, consultamos la previsión horaria de Open‑Meteo (sin clave API) y combinamos estas señales en una puntuación de 0 a 100:",
-    "science.bullets": "• <b>Nubes medias</b> (peso 30%) — ideal entre 30–60%.<br/>• <b>Nubes altas</b> (peso 25%) — ideal entre 30–70%.<br/>• <b>Nubes bajas</b> (peso 20%) — penalización por encima de ~30%, cuanto menos mejor.<br/>• <b>Humedad</b> en superficie (peso 15%) — menos humedad = colores más limpios.<br/>• <b>Visibilidad</b> (peso 10%) — más = más vivo.",
-    "science.stability": "Las versiones anteriores promediaban una sola previsión determinística sobre la ventana de ±25 min — útil, pero seguía siendo inestable cuando se actualizaba la previsión. Ahora cada evento tiene dos cifras: <b>potencial de color</b> (la mediana del ensemble) indica cuán vívido podría ser el cielo, y <b>estabilidad</b> (de la dispersión del ensemble) cuánto coinciden los miembros. La puntuación principal mezcla ambos — cuando hay desacuerdo, se acerca a un valor neutro para que no planifiques en torno a un pico frágil. El horizonte es de 3 días, el régimen donde el ensemble coincide lo suficiente para que un vistazo sea fiable.",
-    "science.astro": "Las horas de amanecer y atardecer provienen de los campos diarios de astronomía de Open‑Meteo, calculados con el algoritmo estándar de la NOAA — con precisión de minuto. La \"mejor ventana\" abarca aproximadamente desde 25 min antes hasta 25 min después del evento: la hora dorada hasta el inicio de la hora azul.",
-    "science.data": "Datos: <code>ensemble-api.open-meteo.com</code> para el tiempo, <code>geocoding-api.open-meteo.com</code> para buscar ciudades. Ambos gratis y con CORS habilitado.",
+    "status.updated": "Actualizado {0}.",
+    "status.noSun": "Aquí el sol no sale ni se pone en los próximos 5 días, así que no hay nada que prever.",
+    "hero.next": "A continuación",
+    "hero.best": "Mejor oportunidad en los próximos 5 días",
+    "hero.chanceOf": "probabilidad de cielo colorido",
+    "hero.window": "Mira al cielo en esta franja: {0}. El mejor color debería llegar hacia las {1}.",
+    "hero.sameBest": "También es la mejor oportunidad de los próximos 5 días.",
+    "hero.noneGood": "De momento no se esperan cielos coloridos. La previsión se afina a medida que se acerca cada día, así que vuelve a mirar mañana.",
+    "hero.early": "Primer avance: con tanta antelación, la previsión suele cambiar.",
+    "verdict.likely": "Colorido probable",
+    "verdict.good": "Buenas opciones",
+    "verdict.possible": "Posible",
+    "verdict.unlikely": "Poco probable",
+    "reason.lit": "Nubes sobre ti y vía libre para que el sol rasante las ilumine desde abajo.",
+    "reason.partial": "Puede haber algo de color, pero probablemente no en gran parte del cielo.",
+    "reason.blocked": "Es probable que las nubes en dirección al sol tapen la luz.",
+    "reason.lowdeck": "Es probable que las nubes bajas oculten el cielo.",
+    "reason.clear": "Casi despejado: un brillo suave en el horizonte, pero pocas nubes que iluminar.",
+    "reason.mixed": "Las simulaciones no coinciden: depende de dónde acabe el borde de las nubes.",
+    "reason.hazy": "Es probable que la calima apague los colores.",
+    "trend.up": "Sube desde el {0} % de {1}",
+    "trend.down": "Baja desde el {0} % de {1}",
+    "trend.steady": "Casi igual que el {0} % de {1}",
+    "timeline.label": "Probabilidad de cielo colorido en los próximos 5 días",
+    "aria.event": "{0}, {1}: {2} % de probabilidad, {3}",
+    "bar.colorful": "colorido",
+    "bar.some": "algo de color",
+    "bar.plain": "apagado",
+    "meta.window": "Mejor momento",
+    "meta.clouds": "Nubes",
+    "meta.cloudLow": "bajas",
+    "meta.cloudMid": "medias",
+    "meta.cloudHigh": "altas",
+    "meta.path": "Hacia el sol",
+    "path.open": "despejado",
+    "path.partial": "tapado en parte",
+    "path.blocked": "tapado",
+    "meta.air": "Aire",
+    "air.clear": "limpio",
+    "air.hazy": "con calima",
+    "air.veryHazy": "con mucha calima",
+    "science.summary": "Cómo funciona esta previsión",
+    "science.p1": "Un amanecer o atardecer colorido necesita tres cosas a la vez: <b>nubes que hagan de lienzo</b> (las medias y altas son las mejores), un <b>camino despejado hacia el sol</b> para que la luz rasante se cuele bajo esas nubes y las ilumine desde abajo, y <b>aire limpio</b> para que el color no se apague. Un cielo despejado solo da un brillo suave; si hay nubes densas hacia el sol, no se verá nada.",
+    "science.p2": "Para cada amanecer y atardecer, la app evalúa 51 simulaciones de la previsión por conjuntos del ECMWF, cada una con una versión del tiempo algo distinta pero verosímil. En cada una se comprueban las capas de nubes sobre ti y en tres puntos hasta 320 km en dirección al sol, y después se ajusta el resultado por la calima con una previsión de aerosoles. La <b>probabilidad</b> que ves se obtiene de la proporción de simulaciones que acaban con un cielo colorido. Nunca marca 0 % ni 100 %, porque el propio método puede equivocarse.",
+    "science.p3": "<b>Colorido probable</b> significa un 65 % o más; <b>Buenas opciones</b>, un 40–64 %; <b>Posible</b>, un 20–39 %, y <b>Poco probable</b>, menos del 20 %. La barra bajo cada previsión muestra cómo se reparten las simulaciones entre colorido, algo de color y apagado. Cuando vuelvas, la app te mostrará cuánto ha cambiado cada probabilidad desde tu última visita.",
+    "science.p4": "La franja para mirar va desde que el sol está justo sobre el horizonte hasta que queda unos 4° por debajo, que es cuando las nubes se iluminan desde abajo. Ningún modelo puede situar cada nube, así que tómatelo como probabilidades, no como promesas: un día con un 30 % a veces sorprenderá y uno con un 70 % a veces decepcionará. Las previsiones a más de 3 días son solo un primer indicio.",
+    "science.data": "Datos: <code>ensemble-api.open-meteo.com</code> (conjunto IFS del ECMWF, 51 miembros), <code>air-quality-api.open-meteo.com</code> (aerosoles de CAMS) y <code>geocoding-api.open-meteo.com</code> para buscar ciudades. Todo gratis y sin clave API.",
     "footer.host": "Un único archivo HTML estático — hospédalo gratis en GitHub Pages, Netlify o Cloudflare Pages.",
     "footer.credit": 'Tiempo y astronomía: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. Sin rastreo, sin cookies.',
   },
 
   fr: {
     "app.title": "Prévision de couleur du ciel",
-    "app.subtitle": "Prédit à quel point les prochains levers et couchers de soleil seront colorés près de chez vous, à partir de la nébulosité, l'humidité et la visibilité d'Open‑Meteo. Sans compte, sans clé API, 100% gratuit.",
+    "app.tagline": "quand lever les yeux",
+    "app.subtitle": "Vous dit quand un lever ou un coucher de soleil coloré est probable près de chez vous, et à quel point la prévision est sûre. Gratuit, sans compte, sans clé API.",
     "search.placeholder": "Tapez une ville (p. ex. Reykjavík, Tokyo, Boise)…",
     "button.search": "Rechercher",
     "button.location": "📍 Utiliser ma position",
-    "top.label": "Meilleur créneau des 3 prochains jours",
-    "top.sunset": "🌇 Coucher",
-    "top.sunrise": "🌅 Lever",
-    "top.range": "Sortez entre {0} (pic à {1}).",
+    "top.sunset": "Coucher",
+    "top.sunrise": "Lever",
     "place.forecast": "Prévision pour <strong>{0}</strong>",
     "place.yourLocation": "votre position ({0}, {1})",
-    "day.subtitle": "Prévision de couleur du lever et du coucher",
-    "meta.window": "Créneau",
-    "meta.clouds": "Nuages",
-    "meta.cloudLow": "bas",
-    "meta.cloudMid": "moyens",
-    "meta.cloudHigh": "hauts",
-    "meta.humidity": "Humidité",
-    "meta.visibility": "Visibilité",
-    "meta.colorPotential": "Potentiel de couleur",
-    "meta.stability": "Confiance",
-    "stability.high": "élevée",
-    "stability.medium": "moyenne",
-    "stability.low": "faible",
-    "quality.spectacular": "Spectaculaire",
-    "quality.vibrant": "Vif",
-    "quality.pleasant": "Agréable",
-    "quality.mediocre": "Médiocre",
-    "quality.drab": "Terne",
     "status.start": 'Cliquez sur "Utiliser ma position" ou cherchez une ville pour commencer.',
     "status.fetching": "Récupération des prévisions…",
     "status.askLocation": "Demande de position au navigateur…",
@@ -357,48 +487,68 @@ const I18N = {
     "status.noMatch": "Aucun résultat pour {0}",
     "status.searchFail": "Échec de la recherche : {0}",
     "status.loadFail": "Impossible de charger les prévisions. {0}",
-    "score.title": "Score de couleur du ciel 0–100",
-    "science.summary": "Comment le score est calculé",
-    "science.p1": "Des levers et couchers de soleil vifs exigent une <b>toile</b> de nuages hauts (cirrus) et moyens (altocumulus / altostratus) sur laquelle la lumière rasante se reflète, mais aussi un <b>horizon dégagé</b> en direction du soleil pour que la lumière atteigne ces nuages. Les nuages bas proches bloquent le spectacle.",
-    "science.p2": "Pour chaque lever/coucher, nous récupérons les prévisions horaires d'Open‑Meteo (sans clé API) et combinons ces signaux en un score de 0 à 100 :",
-    "science.bullets": "• <b>Nuages moyens</b> (poids 30%) — optimum entre 30–60%.<br/>• <b>Nuages hauts</b> (poids 25%) — optimum entre 30–70%.<br/>• <b>Nuages bas</b> (poids 20%) — pénalité au-dessus de ~30%, moins c'est mieux.<br/>• <b>Humidité</b> en surface (poids 15%) — moins d'humidité = couleurs plus nettes.<br/>• <b>Visibilité</b> (poids 10%) — plus élevée = plus vive.",
-    "science.stability": "Les versions précédentes moyennaient une prévision déterministe unique sur le créneau ±25 min — utile, mais toujours sujette aux à-coups quand la prévision se mettait à jour. Maintenant chaque événement a deux nombres : le <b>potentiel de couleur</b> (médiane de l'ensemble) indique à quel point le ciel pourrait être vif, et la <b>stabilité</b> (à partir de la dispersion de l'ensemble) l'accord entre les membres. Le score principal combine les deux — en cas de désaccord, il est ramené vers neutre pour éviter de planifier autour d'un pic fragile. L'horizon est de 3 jours — le régime où l'ensemble est assez cohérent pour qu'un coup d'œil soit fiable.",
-    "science.astro": "Les heures du lever et du coucher viennent directement des champs d'astronomie quotidiens d'Open‑Meteo, calculés par l'algorithme standard de la NOAA — précis à la minute. La \"meilleure fenêtre\" couvre environ 25 min avant jusqu'à 25 min après l'événement : l'heure dorée jusqu'au début de l'heure bleue.",
-    "science.data": "Données : <code>ensemble-api.open-meteo.com</code> pour la météo, <code>geocoding-api.open-meteo.com</code> pour la recherche de villes. Gratuits et compatibles CORS.",
+    "status.updated": "Mis à jour {0}.",
+    "status.noSun": "Ici, le soleil ne se lève ni ne se couche au cours des 5 prochains jours : il n'y a donc rien à prévoir.",
+    "hero.next": "À venir",
+    "hero.best": "Meilleure chance des 5 prochains jours",
+    "hero.chanceOf": "probabilité d'un ciel coloré",
+    "hero.window": "Levez les yeux sur le créneau {0}. Les couleurs devraient être à leur maximum vers {1}.",
+    "hero.sameBest": "C'est aussi la meilleure chance des 5 prochains jours.",
+    "hero.noneGood": "Pas de ciel coloré en vue pour l'instant. Les prévisions s'affinent à l'approche de chaque jour : revenez voir demain.",
+    "hero.early": "Première tendance : à cette échéance, les prévisions changent souvent.",
+    "verdict.likely": "Ciel coloré probable",
+    "verdict.good": "Bonnes chances",
+    "verdict.possible": "Possible",
+    "verdict.unlikely": "Peu probable",
+    "reason.lit": "Des nuages au-dessus de vous, et la voie libre pour que le soleil bas les éclaire par en dessous.",
+    "reason.partial": "Un peu de couleur est possible, mais sans doute pas sur une grande partie du ciel.",
+    "reason.blocked": "Des nuages en direction du soleil risquent de bloquer la lumière.",
+    "reason.lowdeck": "Des nuages bas risquent de cacher le ciel.",
+    "reason.clear": "Plutôt dégagé : une douce lueur à l'horizon, mais peu de nuages à illuminer.",
+    "reason.mixed": "Les simulations divergent : tout dépend de l'endroit où s'arrêtera la couche nuageuse.",
+    "reason.hazy": "La brume risque d'atténuer les couleurs.",
+    "trend.up": "En hausse, contre {0} % {1}",
+    "trend.down": "En baisse, contre {0} % {1}",
+    "trend.steady": "Quasi stable ({0} % {1})",
+    "timeline.label": "Probabilité d'un ciel coloré sur les 5 prochains jours",
+    "aria.event": "{0}, {1} : {2} % de chances, {3}",
+    "bar.colorful": "coloré",
+    "bar.some": "un peu de couleur",
+    "bar.plain": "terne",
+    "meta.window": "Meilleur créneau",
+    "meta.clouds": "Nuages",
+    "meta.cloudLow": "bas",
+    "meta.cloudMid": "moyens",
+    "meta.cloudHigh": "hauts",
+    "meta.path": "Vers le soleil",
+    "path.open": "dégagé",
+    "path.partial": "en partie bouché",
+    "path.blocked": "bouché",
+    "meta.air": "Air",
+    "air.clear": "limpide",
+    "air.hazy": "brumeux",
+    "air.veryHazy": "très brumeux",
+    "science.summary": "Comment fonctionne cette prévision",
+    "science.p1": "Un lever ou un coucher de soleil coloré demande trois choses à la fois : <b>des nuages qui servent de toile</b> (les nuages moyens et hauts sont les meilleurs), une <b>voie dégagée vers le soleil</b> pour que la lumière rasante se glisse sous ces nuages et les éclaire par en dessous, et un <b>air pur</b> pour que les couleurs ne soient pas délavées. Un ciel dégagé ne donne qu'une douce lueur ; d'épais nuages du côté du soleil ne donnent rien.",
+    "science.p2": "Pour chaque lever et coucher de soleil, l'application évalue 51 simulations de la prévision d'ensemble de l'ECMWF, chacune étant une version légèrement différente mais plausible de la météo. Pour chacune, elle examine les couches de nuages au-dessus de vous et en trois points jusqu'à 320 km en direction du soleil, puis tient compte de la brume grâce à une prévision d'aérosols. La <b>probabilité</b> affichée est calculée à partir de la part des simulations qui aboutissent à un ciel coloré. Elle n'indique jamais 0 % ni 100 %, car la méthode elle-même peut se tromper.",
+    "science.p3": "<b>Ciel coloré probable</b> signifie 65 % ou plus, <b>Bonnes chances</b> 40–64 %, <b>Possible</b> 20–39 % et <b>Peu probable</b> moins de 20 %. La barre sous chaque prévision montre comment les simulations se répartissent entre coloré, un peu de couleur et terne. Quand vous revenez, l'application indique comment chaque probabilité a évolué depuis votre dernière visite.",
+    "science.p4": "Le créneau d'observation va du moment où le soleil est juste au-dessus de l'horizon à celui où il se trouve environ 4° en dessous : c'est là que les nuages sont éclairés par en dessous. Aucun modèle ne peut situer chaque nuage ; voyez donc ces chiffres comme des probabilités, pas des promesses : un jour à 30 % offrira parfois un beau spectacle, un jour à 70 % décevra parfois. Au-delà de 3 jours, les prévisions ne donnent qu'une première tendance.",
+    "science.data": "Données : <code>ensemble-api.open-meteo.com</code> (ensemble IFS de l'ECMWF, 51 membres), <code>air-quality-api.open-meteo.com</code> (aérosols CAMS) et <code>geocoding-api.open-meteo.com</code> pour la recherche de villes. Le tout gratuit, sans clé API.",
     "footer.host": "Un seul fichier HTML statique — hébergez-le gratuitement sur GitHub Pages, Netlify ou Cloudflare Pages.",
     "footer.credit": 'Météo &amp; astronomie : <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. Aucun suivi, aucun cookie.',
   },
 
   de: {
     "app.title": "Himmelsfarben-Vorhersage",
-    "app.subtitle": "Sagt voraus, wie farbenprächtig die nächsten Sonnenaufgänge und -untergänge bei dir werden — basierend auf Bewölkung, Luftfeuchte und Sicht von Open‑Meteo. Ohne Konto, ohne API‑Schlüssel, komplett kostenlos.",
+    "app.tagline": "wann sich der Blick nach oben lohnt",
+    "app.subtitle": "Zeigt dir, wann bei dir ein farbenprächtiger Sonnenaufgang oder -untergang wahrscheinlich ist und wie sicher die Vorhersage ist. Kostenlos, ohne Konto, ohne API-Schlüssel.",
     "search.placeholder": "Stadt eingeben (z. B. Reykjavík, Tokio, Boise)…",
     "button.search": "Suchen",
     "button.location": "📍 Meinen Standort nutzen",
-    "top.label": "Bestes Zeitfenster in den nächsten 3 Tagen",
-    "top.sunset": "🌇 Sonnenuntergang",
-    "top.sunrise": "🌅 Sonnenaufgang",
-    "top.range": "Geh zwischen {0} raus (Höhepunkt um {1}).",
+    "top.sunset": "Sonnenuntergang",
+    "top.sunrise": "Sonnenaufgang",
     "place.forecast": "Vorhersage für <strong>{0}</strong>",
     "place.yourLocation": "deinen Standort ({0}, {1})",
-    "day.subtitle": "Farbvorhersage für Auf- und Untergang",
-    "meta.window": "Fenster",
-    "meta.clouds": "Wolken",
-    "meta.cloudLow": "niedrig",
-    "meta.cloudMid": "mittel",
-    "meta.cloudHigh": "hoch",
-    "meta.humidity": "Luftfeuchte",
-    "meta.visibility": "Sicht",
-    "meta.colorPotential": "Farbpotenzial",
-    "meta.stability": "Verlässlichkeit",
-    "stability.high": "hoch",
-    "stability.medium": "mittel",
-    "stability.low": "niedrig",
-    "quality.spectacular": "Spektakulär",
-    "quality.vibrant": "Leuchtend",
-    "quality.pleasant": "Angenehm",
-    "quality.mediocre": "Mäßig",
-    "quality.drab": "Trüb",
     "status.start": 'Tippe auf "Meinen Standort nutzen" oder suche eine Stadt, um zu starten.',
     "status.fetching": "Vorhersage wird geladen…",
     "status.askLocation": "Browser fragt nach Standort…",
@@ -409,48 +559,68 @@ const I18N = {
     "status.noMatch": "Keine Treffer für {0}",
     "status.searchFail": "Suche fehlgeschlagen: {0}",
     "status.loadFail": "Vorhersage konnte nicht geladen werden. {0}",
-    "score.title": "Himmelsfarben-Score 0–100",
-    "science.summary": "Wie der Score berechnet wird",
-    "science.p1": "Leuchtende Sonnenauf- und -untergänge brauchen eine <b>Leinwand</b> aus hohen (Zirrus) und mittelhohen (Altocumulus/Altostratus) Wolken, an denen das flache Sonnenlicht reflektiert wird — aber auch einen <b>klaren Horizont</b> in Sonnenrichtung, damit das Licht diese Wolken überhaupt erreicht. Niedrige Wolken in der Nähe verdecken die Show.",
-    "science.p2": "Für jeden Auf-/Untergang holen wir die Stundenvorhersage von Open‑Meteo (ohne API-Schlüssel) und fassen diese Signale zu einem Score von 0–100 zusammen:",
-    "science.bullets": "• <b>Mittelhohe Wolken</b> (Gewicht 30%) — optimal 30–60%.<br/>• <b>Hohe Wolken</b> (Gewicht 25%) — optimal 30–70%.<br/>• <b>Niedrige Wolken</b> (Gewicht 20%) — Abzug ab ~30%, weniger ist besser.<br/>• <b>Luftfeuchte</b> am Boden (Gewicht 15%) — trockener = klarere Farben.<br/>• <b>Sicht</b> (Gewicht 10%) — höher = intensiver.",
-    "science.stability": "Frühere Versionen mittelten eine einzelne deterministische Vorhersage über das ±25-Minuten-Fenster — hilfreich, aber bei Modell-Updates trotzdem wackelig. Jetzt hat jedes Ereignis zwei Zahlen: <b>Farbpotenzial</b> (Ensemble-Median) zeigt, wie lebendig der Himmel werden könnte, und <b>Stabilität</b> (aus der Ensemble-Streuung) zeigt, wie einig sich die Modelle sind. Der Hauptscore mischt beides — bei großer Streuung wird er Richtung neutral gezogen, damit du nicht auf eine fragile Spitze hin planst. Horizont 3 Tage — das Regime, in dem das Ensemble übereinstimmt genug, damit ein Blick belastbar ist.",
-    "science.astro": "Die Zeiten stammen aus den täglichen Astronomie-Feldern von Open‑Meteo, berechnet nach dem Standard-NOAA-Sonnenpositions-Algorithmus — minutengenau. Das \"beste Fenster\" ist grob Ereignis − 25 min bis Ereignis + 25 min, also goldene Stunde bis zur blauen Stunde.",
-    "science.data": "Daten: <code>ensemble-api.open-meteo.com</code> für Wetter, <code>geocoding-api.open-meteo.com</code> für Städtesuche. Beide kostenlos und CORS-fähig.",
+    "status.updated": "Aktualisiert {0}.",
+    "status.noSun": "Hier geht die Sonne in den nächsten 5 Tagen weder auf noch unter, deshalb gibt es nichts vorherzusagen.",
+    "hero.next": "Als Nächstes",
+    "hero.best": "Beste Chance in den nächsten 5 Tagen",
+    "hero.chanceOf": "Chance auf einen farbenprächtigen Himmel",
+    "hero.window": "Zeit zum Hochschauen: {0} Uhr. Am kräftigsten dürften die Farben gegen {1} Uhr sein.",
+    "hero.sameBest": "Das ist auch die beste Chance in den nächsten 5 Tagen.",
+    "hero.noneGood": "Noch ist kein farbenprächtiger Himmel in Sicht. Je näher ein Tag rückt, desto sicherer wird die Vorhersage – schau also morgen wieder vorbei.",
+    "hero.early": "Früher Ausblick: So weit im Voraus ändern sich Vorhersagen noch oft.",
+    "verdict.likely": "Sehr gute Chancen",
+    "verdict.good": "Gute Chancen",
+    "verdict.possible": "Möglich",
+    "verdict.unlikely": "Unwahrscheinlich",
+    "reason.lit": "Wolken über dir und freie Bahn für die tief stehende Sonne, die sie von unten anstrahlt.",
+    "reason.partial": "Etwas Farbe ist möglich, aber wahrscheinlich nicht über weite Teile des Himmels.",
+    "reason.blocked": "Wolken in Richtung Sonne halten das Licht wahrscheinlich ab.",
+    "reason.lowdeck": "Tiefe Wolken verdecken wahrscheinlich den Himmel.",
+    "reason.clear": "Überwiegend klar: ein sanftes Leuchten am Horizont, aber kaum Wolken, die angestrahlt werden.",
+    "reason.mixed": "Die Simulationen sind sich uneinig: Es kommt darauf an, wo der Wolkenrand am Ende liegt.",
+    "reason.hazy": "Dunst dämpft wahrscheinlich die Farben.",
+    "trend.up": "Höher als {1} ({0} %)",
+    "trend.down": "Niedriger als {1} ({0} %)",
+    "trend.steady": "Kaum anders als {1} ({0} %)",
+    "timeline.label": "Chance auf einen farbenprächtigen Himmel in den nächsten 5 Tagen",
+    "aria.event": "{0}, {1}: {2} % Chance, {3}",
+    "bar.colorful": "farbenprächtig",
+    "bar.some": "etwas Farbe",
+    "bar.plain": "unscheinbar",
+    "meta.window": "Beste Zeit",
+    "meta.clouds": "Wolken",
+    "meta.cloudLow": "niedrig",
+    "meta.cloudMid": "mittel",
+    "meta.cloudHigh": "hoch",
+    "meta.path": "Richtung Sonne",
+    "path.open": "frei",
+    "path.partial": "teils verdeckt",
+    "path.blocked": "verdeckt",
+    "meta.air": "Luft",
+    "air.clear": "klar",
+    "air.hazy": "dunstig",
+    "air.veryHazy": "sehr dunstig",
+    "science.summary": "So funktioniert diese Vorhersage",
+    "science.p1": "Für einen farbenprächtigen Sonnenaufgang oder -untergang muss dreierlei zusammenkommen: <b>Wolken als Leinwand</b> (am besten mittelhohe und hohe), <b>freie Bahn in Richtung Sonne</b>, damit das flache Licht unter diese Wolken gelangt und sie von unten anstrahlt, und <b>saubere Luft</b>, damit die Farben nicht verblassen. Ein klarer Himmel bringt nur ein sanftes Leuchten; bei dichten Wolken in Richtung Sonne gibt es nichts zu sehen.",
+    "science.p2": "Für jeden Sonnenaufgang und -untergang bewertet die App 51 Simulationen der ECMWF-Ensemblevorhersage, jede davon eine leicht andere, aber plausible Variante des Wetters. Für jede werden die Wolkenschichten über dir und an drei Punkten bis zu 320 km in Richtung Sonne geprüft; danach wird mithilfe einer Aerosolvorhersage der Dunst berücksichtigt. Die angezeigte <b>Chance</b> ergibt sich aus dem Anteil der Simulationen, die zu einem farbenprächtigen Himmel führen. Sie liegt nie bei 0 % oder 100 %, weil auch die Methode selbst danebenliegen kann.",
+    "science.p3": "<b>Sehr gute Chancen</b> bedeutet 65 % oder mehr, <b>Gute Chancen</b> 40–64 %, <b>Möglich</b> 20–39 % und <b>Unwahrscheinlich</b> unter 20 %. Der Balken unter jeder Vorhersage zeigt, wie sich die Simulationen auf farbenprächtig, etwas Farbe und unscheinbar verteilen. Wenn du wiederkommst, zeigt die App, wie sich jede Chance seit deinem letzten Besuch verändert hat.",
+    "science.p4": "Das Zeitfenster reicht von dem Moment, in dem die Sonne knapp über dem Horizont steht, bis sie etwa 4° darunter ist – dann werden die Wolken von unten angestrahlt. Kein Modell kann einzelne Wolken genau vorhersagen. Versteh die Werte also als Chancen, nicht als Versprechen: Ein Tag mit 30 % wird manchmal großartig, und einer mit 70 % enttäuscht manchmal. Vorhersagen für mehr als 3 Tage im Voraus sind nur erste Anzeichen.",
+    "science.data": "Daten: <code>ensemble-api.open-meteo.com</code> (ECMWF-IFS-Ensemble, 51 Mitglieder), <code>air-quality-api.open-meteo.com</code> (CAMS-Aerosole) und <code>geocoding-api.open-meteo.com</code> für die Städtesuche. Alles kostenlos, ohne API-Schlüssel.",
     "footer.host": "Eine einzige statische HTML-Datei — kostenlos hostbar auf GitHub Pages, Netlify oder Cloudflare Pages.",
     "footer.credit": 'Wetter &amp; Astronomie: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. Kein Tracking, keine Cookies.',
   },
 
   pt: {
     "app.title": "Previsão de cor do céu",
-    "app.subtitle": "Prevê o quão coloridos serão os próximos nasceres e pores do sol na sua localização, usando nebulosidade, umidade e visibilidade do Open‑Meteo. Sem conta, sem chaves API, totalmente grátis.",
+    "app.tagline": "quando olhar para o céu",
+    "app.subtitle": "Mostra quando é provável ver um nascer ou pôr do sol colorido onde você está e o quanto a previsão é segura. Grátis, sem conta, sem chave de API.",
     "search.placeholder": "Digite uma cidade (ex.: Reiquiavique, Tóquio, Boise)…",
     "button.search": "Buscar",
     "button.location": "📍 Usar minha localização",
-    "top.label": "Melhor janela nos próximos 3 dias",
-    "top.sunset": "🌇 Pôr do sol",
-    "top.sunrise": "🌅 Nascer do sol",
-    "top.range": "Saia entre {0} (auge às {1}).",
+    "top.sunset": "Pôr do sol",
+    "top.sunrise": "Nascer do sol",
     "place.forecast": "Previsão para <strong>{0}</strong>",
     "place.yourLocation": "sua localização ({0}, {1})",
-    "day.subtitle": "Previsão de cor ao nascer e pôr do sol",
-    "meta.window": "Janela",
-    "meta.clouds": "Nuvens",
-    "meta.cloudLow": "baixas",
-    "meta.cloudMid": "médias",
-    "meta.cloudHigh": "altas",
-    "meta.humidity": "Umidade",
-    "meta.visibility": "Visibilidade",
-    "meta.colorPotential": "Potencial de cor",
-    "meta.stability": "Confiança",
-    "stability.high": "alta",
-    "stability.medium": "média",
-    "stability.low": "baixa",
-    "quality.spectacular": "Espetacular",
-    "quality.vibrant": "Vibrante",
-    "quality.pleasant": "Agradável",
-    "quality.mediocre": "Mediana",
-    "quality.drab": "Sem graça",
     "status.start": 'Toque em "Usar minha localização" ou busque uma cidade para começar.',
     "status.fetching": "Buscando previsão…",
     "status.askLocation": "Pedindo localização ao navegador…",
@@ -461,48 +631,68 @@ const I18N = {
     "status.noMatch": "Nenhum resultado para {0}",
     "status.searchFail": "Falha na busca: {0}",
     "status.loadFail": "Não foi possível carregar a previsão. {0}",
-    "score.title": "Pontuação de cor do céu 0–100",
-    "science.summary": "Como a pontuação é calculada",
-    "science.p1": "Nasceres e pores do sol vívidos precisam de uma <b>tela</b> de nuvens altas (cirros) e médias (altocúmulos/altostratos) para a luz rasante refletir, mas também de um <b>horizonte limpo</b> na direção do sol para que a luz chegue até essas nuvens. Nuvens baixas próximas bloqueiam o espetáculo.",
-    "science.p2": "Para cada evento, puxamos a previsão horária do Open‑Meteo (sem chave) e combinamos estes sinais em uma nota de 0 a 100:",
-    "science.bullets": "• <b>Nuvens médias</b> (peso 30%) — ideal 30–60%.<br/>• <b>Nuvens altas</b> (peso 25%) — ideal 30–70%.<br/>• <b>Nuvens baixas</b> (peso 20%) — penalidade acima de ~30%, menos é melhor.<br/>• <b>Umidade</b> à superfície (peso 15%) — menor umidade = cores mais limpas.<br/>• <b>Visibilidade</b> (peso 10%) — maior = mais vívida.",
-    "science.stability": "Versões anteriores faziam a média de uma única previsão determinística no intervalo de ±25 min — útil, mas ainda instável quando a previsão era atualizada. Agora cada evento tem dois números: <b>potencial de cor</b> (mediana do ensemble) indica quão vívido o céu pode ficar, e <b>estabilidade</b> (da dispersão do ensemble) mostra o quanto os membros concordam. A pontuação principal combina os dois — quando há discordância, ela é puxada para um valor neutro para você não planejar em torno de um pico frágil. O horizonte é de 3 dias — o regime onde o ensemble concorda o suficiente para que uma olhada seja confiável.",
-    "science.astro": "Os horários vêm dos campos diários de astronomia do Open‑Meteo, calculados pelo algoritmo padrão da NOAA — precisos ao minuto. A \"melhor janela\" vai de cerca de 25 min antes até 25 min depois do evento: hora dourada até o início da hora azul.",
-    "science.data": "Dados: <code>ensemble-api.open-meteo.com</code> para clima, <code>geocoding-api.open-meteo.com</code> para busca de cidades. Ambos gratuitos e com CORS.",
+    "status.updated": "Atualizado {0}.",
+    "status.noSun": "O sol não nasce nem se põe aqui nos próximos 5 dias, então não há o que prever.",
+    "hero.next": "A seguir",
+    "hero.best": "Melhor chance nos próximos 5 dias",
+    "hero.chanceOf": "chance de céu colorido",
+    "hero.window": "Olhe para o céu neste horário: {0}. O auge das cores deve ser por volta das {1}.",
+    "hero.sameBest": "Esta também é a melhor chance dos próximos 5 dias.",
+    "hero.noneGood": "Nenhum céu colorido à vista por enquanto. A previsão fica mais firme conforme cada dia se aproxima, então volte amanhã.",
+    "hero.early": "Primeira indicação: com tanta antecedência, a previsão costuma mudar.",
+    "verdict.likely": "Provavelmente colorido",
+    "verdict.good": "Boas chances",
+    "verdict.possible": "Possível",
+    "verdict.unlikely": "Pouco provável",
+    "reason.lit": "Nuvens acima de você e caminho livre para o sol baixo iluminá-las por baixo.",
+    "reason.partial": "Pode haver um pouco de cor, mas provavelmente não em boa parte do céu.",
+    "reason.blocked": "Nuvens na direção do sol provavelmente vão bloquear a luz.",
+    "reason.lowdeck": "Nuvens baixas provavelmente vão esconder o céu.",
+    "reason.clear": "Quase sem nuvens: um brilho suave no horizonte, mas pouco para o sol iluminar.",
+    "reason.mixed": "As simulações divergem: tudo depende de onde vai ficar a borda das nuvens.",
+    "reason.hazy": "A névoa seca provavelmente vai apagar as cores.",
+    "trend.up": "Subiu: era de {0}% {1}",
+    "trend.down": "Caiu: era de {0}% {1}",
+    "trend.steady": "Quase igual: era de {0}% {1}",
+    "timeline.label": "Chance de céu colorido nos próximos 5 dias",
+    "aria.event": "{0}, {1}: {2}% de chance, {3}",
+    "bar.colorful": "colorido",
+    "bar.some": "um pouco de cor",
+    "bar.plain": "apagado",
+    "meta.window": "Melhor horário",
+    "meta.clouds": "Nuvens",
+    "meta.cloudLow": "baixas",
+    "meta.cloudMid": "médias",
+    "meta.cloudHigh": "altas",
+    "meta.path": "Na direção do sol",
+    "path.open": "livre",
+    "path.partial": "parcialmente bloqueado",
+    "path.blocked": "bloqueado",
+    "meta.air": "Ar",
+    "air.clear": "limpo",
+    "air.hazy": "com névoa seca",
+    "air.veryHazy": "com muita névoa seca",
+    "science.summary": "Como esta previsão funciona",
+    "science.p1": "Um nascer ou pôr do sol colorido precisa de três coisas ao mesmo tempo: <b>nuvens que sirvam de tela</b> (as médias e altas funcionam melhor), <b>caminho livre na direção do sol</b> para que a luz rasante passe por baixo dessas nuvens e as ilumine de baixo para cima, e <b>ar limpo</b> para que as cores não fiquem desbotadas. Céu limpo dá só um brilho suave; nuvens espessas na direção do sol não dão nada.",
+    "science.p2": "Para cada nascer e pôr do sol, o app avalia 51 simulações da previsão por conjunto do ECMWF, cada uma com uma versão um pouco diferente, mas plausível, do tempo. Em cada simulação, ele verifica as camadas de nuvens acima de você e em três pontos a até 320 km na direção do sol e depois ajusta o resultado pela névoa seca, usando uma previsão de aerossóis. A <b>chance</b> exibida vem da parcela de simulações que terminam com céu colorido. Ela nunca marca 0% nem 100%, porque o próprio método pode errar.",
+    "science.p3": "<b>Provavelmente colorido</b> significa 65% ou mais; <b>Boas chances</b>, 40–64%; <b>Possível</b>, 20–39%; e <b>Pouco provável</b>, menos de 20%. A barra abaixo de cada previsão mostra como as simulações se dividem entre colorido, um pouco de cor e apagado. Quando você volta, o app mostra quanto cada chance mudou desde a sua última visita.",
+    "science.p4": "O horário indicado vai de quando o sol está logo acima do horizonte até quando está cerca de 4° abaixo dele, que é quando as nuvens são iluminadas por baixo. Nenhum modelo consegue posicionar cada nuvem, então encare os números como chances, não como promessas: um dia de 30% às vezes surpreende, e um de 70% às vezes decepciona. Previsões com mais de 3 dias de antecedência são apenas uma primeira indicação.",
+    "science.data": "Dados: <code>ensemble-api.open-meteo.com</code> (conjunto IFS do ECMWF, 51 membros), <code>air-quality-api.open-meteo.com</code> (aerossóis do CAMS) e <code>geocoding-api.open-meteo.com</code> para a busca de cidades. Tudo grátis, sem chave de API.",
     "footer.host": "Um único arquivo HTML estático — hospede grátis no GitHub Pages, Netlify ou Cloudflare Pages.",
     "footer.credit": 'Clima &amp; astronomia: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. Sem rastreamento, sem cookies.',
   },
 
   it: {
     "app.title": "Previsione dei colori del cielo",
-    "app.subtitle": "Prevede quanto saranno colorati i prossimi sorgere e tramonto del sole nella tua zona, usando copertura nuvolosa, umidità e visibilità da Open‑Meteo. Niente account, niente chiavi API, totalmente gratuito.",
+    "app.tagline": "quando alzare lo sguardo",
+    "app.subtitle": "Ti dice quando è probabile un'alba o un tramonto colorato nella tua zona e quanto è sicura la previsione. Gratis, senza account e senza chiave API.",
     "search.placeholder": "Scrivi una città (es. Reykjavík, Tokyo, Boise)…",
     "button.search": "Cerca",
     "button.location": "📍 Usa la mia posizione",
-    "top.label": "Miglior finestra nei prossimi 3 giorni",
-    "top.sunset": "🌇 Tramonto",
-    "top.sunrise": "🌅 Alba",
-    "top.range": "Esci tra le {0} (picco alle {1}).",
+    "top.sunset": "Tramonto",
+    "top.sunrise": "Alba",
     "place.forecast": "Previsione per <strong>{0}</strong>",
     "place.yourLocation": "la tua posizione ({0}, {1})",
-    "day.subtitle": "Previsione di colore per alba e tramonto",
-    "meta.window": "Finestra",
-    "meta.clouds": "Nuvole",
-    "meta.cloudLow": "basse",
-    "meta.cloudMid": "medie",
-    "meta.cloudHigh": "alte",
-    "meta.humidity": "Umidità",
-    "meta.visibility": "Visibilità",
-    "meta.colorPotential": "Potenziale di colore",
-    "meta.stability": "Affidabilità",
-    "stability.high": "alta",
-    "stability.medium": "media",
-    "stability.low": "bassa",
-    "quality.spectacular": "Spettacolare",
-    "quality.vibrant": "Vivace",
-    "quality.pleasant": "Gradevole",
-    "quality.mediocre": "Mediocre",
-    "quality.drab": "Smorto",
     "status.start": 'Tocca "Usa la mia posizione" o cerca una città per iniziare.',
     "status.fetching": "Caricamento previsione…",
     "status.askLocation": "Richiesta posizione al browser…",
@@ -513,49 +703,69 @@ const I18N = {
     "status.noMatch": "Nessun risultato per {0}",
     "status.searchFail": "Ricerca fallita: {0}",
     "status.loadFail": "Impossibile caricare la previsione. {0}",
-    "score.title": "Punteggio colore del cielo 0–100",
-    "science.summary": "Come si calcola il punteggio",
-    "science.p1": "Albe e tramonti intensi richiedono una <b>tela</b> di nuvole alte (cirri) e medie (altocumuli/altostrati) su cui rimbalzi la luce radente, ma anche un <b>orizzonte libero</b> verso il sole perché quella luce raggiunga le nuvole. Le nuvole basse vicine bloccano lo spettacolo.",
-    "science.p2": "Per ogni alba/tramonto prendiamo la previsione oraria di Open‑Meteo (senza chiave) e uniamo questi segnali in un punteggio 0–100:",
-    "science.bullets": "• <b>Nuvole medie</b> (peso 30%) — ideale 30–60%.<br/>• <b>Nuvole alte</b> (peso 25%) — ideale 30–70%.<br/>• <b>Nuvole basse</b> (peso 20%) — penalità oltre ~30%, meno è meglio.<br/>• <b>Umidità</b> al suolo (peso 15%) — meno umidità = colori più puliti.<br/>• <b>Visibilità</b> (peso 10%) — più alta = più vivace.",
-    "science.stability": "Le versioni precedenti mediavano una singola previsione deterministica sulla finestra di ±25 min — utile, ma comunque instabile quando la previsione si aggiornava. Ora ogni evento ha due numeri: <b>potenziale di colore</b> (mediana dell'ensemble) indica quanto potrebbe essere vivido il cielo, e <b>stabilità</b> (dalla dispersione dell'ensemble) quanto i membri concordano. Il punteggio principale combina i due — quando i membri divergono viene tirato verso un valore neutro per non far pianificare attorno a un picco fragile. L'orizzonte è di 3 giorni — il regime in cui l'ensemble è abbastanza concorde perché un'occhiata sia affidabile.",
-    "science.astro": "Gli orari di alba e tramonto arrivano dai campi astronomici giornalieri di Open‑Meteo, calculated con l'algoritmo NOAA — precisi al minuto. La \"finestra migliore\" va circa da 25 min prima a 25 min dopo l'evento: ora dorata fino all'inizio dell'ora blu.",
-    "science.data": "Dati: <code>ensemble-api.open-meteo.com</code> per il meteo, <code>geocoding-api.open-meteo.com</code> per le città. Entrambi gratuiti e CORS-enabled.",
+    "status.updated": "Aggiornato {0}.",
+    "status.noSun": "Qui il sole non sorge né tramonta nei prossimi 5 giorni, quindi non c'è nulla da prevedere.",
+    "hero.next": "Prossimo appuntamento",
+    "hero.best": "Migliore occasione nei prossimi 5 giorni",
+    "hero.chanceOf": "probabilità di cielo colorato",
+    "hero.window": "Guarda il cielo in questa fascia: {0}. I colori dovrebbero essere al massimo intorno alle {1}.",
+    "hero.sameBest": "È anche la migliore occasione dei prossimi 5 giorni.",
+    "hero.noneGood": "Per ora nessun cielo colorato in vista. Le previsioni diventano più sicure man mano che il giorno si avvicina: ricontrolla domani.",
+    "hero.early": "Prima indicazione: con così tanto anticipo le previsioni cambiano spesso.",
+    "verdict.likely": "Cielo colorato probabile",
+    "verdict.good": "Buone possibilità",
+    "verdict.possible": "Possibile",
+    "verdict.unlikely": "Poco probabile",
+    "reason.lit": "Nuvole sopra di te e via libera perché il sole, basso, le illumini da sotto.",
+    "reason.partial": "Un po' di colore è possibile, ma probabilmente non su gran parte del cielo.",
+    "reason.blocked": "Le nuvole in direzione del sole probabilmente bloccheranno la luce.",
+    "reason.lowdeck": "Le nuvole basse probabilmente nasconderanno il cielo.",
+    "reason.clear": "Quasi sereno: un tenue bagliore all'orizzonte, ma poche nuvole da illuminare.",
+    "reason.mixed": "Le simulazioni non concordano: dipende da dove finirà il bordo delle nuvole.",
+    "reason.hazy": "La foschia probabilmente smorzerà i colori.",
+    "trend.up": "In aumento: {1} era al {0}%",
+    "trend.down": "In calo: {1} era al {0}%",
+    "trend.steady": "Quasi invariata: {1} era al {0}%",
+    "timeline.label": "Probabilità di cielo colorato nei prossimi 5 giorni",
+    "aria.event": "{0}, {1}: probabilità del {2}%, {3}",
+    "bar.colorful": "colorato",
+    "bar.some": "un po' di colore",
+    "bar.plain": "spento",
+    "meta.window": "Momento migliore",
+    "meta.clouds": "Nuvole",
+    "meta.cloudLow": "basse",
+    "meta.cloudMid": "medie",
+    "meta.cloudHigh": "alte",
+    "meta.path": "Verso il sole",
+    "path.open": "libero",
+    "path.partial": "in parte coperto",
+    "path.blocked": "coperto",
+    "meta.air": "Aria",
+    "air.clear": "limpida",
+    "air.hazy": "con foschia",
+    "air.veryHazy": "con molta foschia",
+    "science.summary": "Come funziona questa previsione",
+    "science.p1": "Per un'alba o un tramonto colorato servono tre cose insieme: <b>nuvole che facciano da tela</b> (le migliori sono quelle medie e alte), una <b>via libera verso il sole</b>, perché la luce radente possa infilarsi sotto quelle nuvole e illuminarle dal basso, e <b>aria pulita</b>, perché i colori non sbiadiscano. Un cielo sereno regala solo un tenue bagliore; nuvole spesse verso il sole non danno nulla.",
+    "science.p2": "Per ogni alba e tramonto l'app valuta 51 simulazioni della previsione d'ensemble dell'ECMWF, ognuna una versione leggermente diversa ma plausibile del tempo. Per ciascuna si controllano gli strati di nuvole sopra di te e in tre punti fino a 320 km in direzione del sole, poi si tiene conto della foschia con una previsione degli aerosol. La <b>probabilità</b> mostrata si ricava dalla quota di simulazioni che si concludono con un cielo colorato. Non segna mai 0% o 100%, perché il metodo stesso può sbagliare.",
+    "science.p3": "<b>Cielo colorato probabile</b> significa 65% o più, <b>Buone possibilità</b> 40–64%, <b>Possibile</b> 20–39% e <b>Poco probabile</b> meno del 20%. La barra sotto ogni previsione mostra come le simulazioni si dividono tra colorato, un po' di colore e spento. Quando torni, l'app mostra come è cambiata ogni probabilità dalla tua ultima visita.",
+    "science.p4": "La fascia da tenere d'occhio va da quando il sole è appena sopra l'orizzonte a quando è circa 4° sotto, cioè quando le nuvole sono illuminate dal basso. Nessun modello può collocare le singole nuvole, quindi leggi questi numeri come probabilità, non come promesse: un giorno al 30% a volte sorprenderà e uno al 70% a volte deluderà. Le previsioni oltre i 3 giorni sono solo una prima indicazione.",
+    "science.data": "Dati: <code>ensemble-api.open-meteo.com</code> (ensemble IFS dell'ECMWF, 51 membri), <code>air-quality-api.open-meteo.com</code> (aerosol CAMS) e <code>geocoding-api.open-meteo.com</code> per la ricerca delle città. Tutto gratuito, senza chiave API.",
     "footer.host": "Un unico file HTML statico — ospitalo gratis su GitHub Pages, Netlify o Cloudflare Pages.",
     "footer.credit": 'Meteo &amp; astronomia: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. Nessun tracciamento, nessun cookie.',
   },
 
   ja: {
     "app.title": "空の色予報",
-    "app.subtitle": "Open‑Meteoの雲量・湿度・視程データを使い、あなたの場所で次の数日間の日の出・日の入りがどれだけ色鮮やかになるかを予測します。アカウント不要、APIキー不要、完全無料。",
+    "app.tagline": "空を見上げるタイミング",
+    "app.subtitle": "あなたの場所で色鮮やかな朝焼け・夕焼けが見られそうな時と、予報の確かさをお知らせします。無料、アカウント不要、APIキー不要。",
     "search.placeholder": "都市を入力（例：レイキャビク、東京、ボイジー）…",
     "button.search": "検索",
     "button.location": "📍 現在地を使う",
-    "top.label": "今後3日間のベストな時間帯",
-    "top.sunset": "🌇 夕焼け",
-    "top.sunrise": "🌅 朝焼け",
-    "top.range": "{0} に外へ（ピーク: {1}）。",
+    "top.sunset": "夕焼け",
+    "top.sunrise": "朝焼け",
     "place.forecast": "<strong>{0}</strong> の予報",
     "place.yourLocation": "現在地（{0}, {1}）",
-    "day.subtitle": "日の出・日の入りの色予報",
-    "meta.window": "時間帯",
-    "meta.clouds": "雲",
-    "meta.cloudLow": "下層",
-    "meta.cloudMid": "中層",
-    "meta.cloudHigh": "上層",
-    "meta.humidity": "湿度",
-    "meta.visibility": "視程",
-    "meta.colorPotential": "色の潜在性",
-    "meta.stability": "信頼度",
-    "stability.high": "高",
-    "stability.medium": "中",
-    "stability.low": "低",
-    "quality.spectacular": "絶景",
-    "quality.vibrant": "鮮やか",
-    "quality.pleasant": "良好",
-    "quality.mediocre": "普通",
-    "quality.drab": "地味",
-    "status.start": '「現在地を使う」をタップするか、都市を検索して開始。',
+    "status.start": "「現在地を使う」をタップするか、都市を検索して開始。",
     "status.fetching": "予報を取得中…",
     "status.askLocation": "ブラウザに位置情報を問い合わせ中…",
     "status.denied": "位置情報が拒否または利用不可です。都市名で検索してみてください。",
@@ -565,48 +775,68 @@ const I18N = {
     "status.noMatch": "{0} の結果なし",
     "status.searchFail": "検索失敗: {0}",
     "status.loadFail": "予報を取得できませんでした。{0}",
-    "score.title": "空の色スコア 0〜100",
-    "science.summary": "スコアの計算方法",
-    "science.p1": "鮮やかな朝焼け・夕焼けには、低角度の光を反射させる高層雲（巻雲）と中層雲（高積雲／高層雲）の<b>キャンバス</b>が必要で、同時に太陽方向の<b>澄んだ地平線</b>がないと光がその雲に届きません。近くの下層雲はショーを遮ります。",
-    "science.p2": "日の出・日の入りごとに、Open‑Meteoの毎時予報（APIキー不要）を取得し、以下の指標を統合して0〜100のスコアを算出します:",
-    "science.bullets": "• <b>中層雲</b>（重み30%）— 30〜60%が最適。<br/>• <b>上層雲</b>（重み25%）— 30〜70%が最適。<br/>• <b>下層雲</b>（重み20%）— ~30%超でペナルティ、少ないほど良い。<br/>• <b>地表湿度</b>（重み15%）— 湿度が低いほど色がクリア。<br/>• <b>視程</b>（重み10%）— 高いほど鮮やか。",
-    "science.stability": "以前は単一の決定論的予報を±25分の時間帯にわたって平均していました — 役立ちますが、予報の更新で揺らぎが残りました。今では各イベントに2つの数値があります: <b>色の潜在性</b>（アンサンブル中央値）は空がどれほど鮮やかになり得るかを示し、<b>安定性</b>（アンサンブルの広がりから）はメンバー間の合意度を示します。メインスコアは両者を合成し、メンバーが食い違うときは中立に寄せて、もろいピークを当てに計画しないようにします。予測期間は3日 — アンサンブルが十分一致し、一目で信頼できる範囲です。",
-    "science.astro": "日の出・日の入り時刻はOpen‑Meteoの日次天文フィールド由来で、NOAAの標準太陽位置アルゴリズムによる分単位の精度です。「ベストな時間帯」はおおむねイベントの25分前〜25分後で、ゴールデンアワーからブルーアワー初期までを含みます。",
-    "science.data": "データ: 気象は <code>ensemble-api.open-meteo.com</code>、都市検索は <code>geocoding-api.open-meteo.com</code>。どちらも無料でCORS対応。",
+    "status.updated": "更新：{0}",
+    "status.noSun": "ここでは今後5日間、日の出も日の入りもないため、予報はありません。",
+    "hero.next": "次回",
+    "hero.best": "今後5日間でいちばんのチャンス",
+    "hero.chanceOf": "空が色鮮やかになる確率",
+    "hero.window": "{0} に空を見上げてみてください。色のピークは {1} ごろの見込みです。",
+    "hero.sameBest": "今後5日間でいちばんのチャンスでもあります。",
+    "hero.noneGood": "今のところ、色鮮やかな空は期待できそうにありません。予報は日が近づくほど確かになるので、明日また確認してみてください。",
+    "hero.early": "早めの見通し：これだけ先の予報はよく変わります。",
+    "verdict.likely": "高確率で色鮮やか",
+    "verdict.good": "期待できそう",
+    "verdict.possible": "可能性あり",
+    "verdict.unlikely": "可能性は低い",
+    "reason.lit": "上空に雲があり、低い太陽の光がさえぎられずに届いて下から照らしそうです。",
+    "reason.partial": "少し色づく可能性はありますが、空の広い範囲には広がらなさそうです。",
+    "reason.blocked": "太陽の方向にある雲が光をさえぎりそうです。",
+    "reason.lowdeck": "上空の低い雲で空が隠れそうです。",
+    "reason.clear": "ほぼ快晴。地平線はほんのり染まりますが、照らされる雲はほとんどありません。",
+    "reason.mixed": "予報の計算結果が分かれています。雲の切れ目がどこに来るか次第です。",
+    "reason.hazy": "かすみで色がくすみそうです。",
+    "trend.up": "{1}の{0}%から上昇",
+    "trend.down": "{1}の{0}%から低下",
+    "trend.steady": "{1}の{0}%からほぼ変わらず",
+    "timeline.label": "今後5日間に空が色鮮やかになる確率",
+    "aria.event": "{0}、{1}：確率{2}%、{3}",
+    "bar.colorful": "色鮮やか",
+    "bar.some": "少し色づく",
+    "bar.plain": "色づかない",
+    "meta.window": "ベストな時間帯",
+    "meta.clouds": "雲",
+    "meta.cloudLow": "下層",
+    "meta.cloudMid": "中層",
+    "meta.cloudHigh": "上層",
+    "meta.path": "太陽の方向",
+    "path.open": "開けている",
+    "path.partial": "一部雲あり",
+    "path.blocked": "雲でふさがる",
+    "meta.air": "空気",
+    "air.clear": "澄んでいる",
+    "air.hazy": "かすみあり",
+    "air.veryHazy": "かすみが濃い",
+    "science.summary": "この予報のしくみ",
+    "science.p1": "色鮮やかな朝焼け・夕焼けには、3つの条件が同時にそろう必要があります。<b>キャンバスになる雲</b>（中層と上層の雲が最適）、低い角度の光が雲の下に差し込んで下から照らせるよう<b>太陽の方向が開けていること</b>、そして色があせないための<b>澄んだ空気</b>です。快晴の空はほんのり染まるだけで、太陽の方向に厚い雲があると何も見えません。",
+    "science.p2": "日の出と日の入りのたびに、ECMWFのアンサンブル予報に含まれる51通りの計算結果を評価します。どれも少しずつ異なる、実際に起こりうる天気です。それぞれについて、あなたの上空と、太陽の方向へ最大320 kmまでの3地点で雲の層を調べ、さらにエアロゾル予報を使ってかすみの影響を加味します。表示される<b>確率</b>は、空が色鮮やかになった計算結果の割合をもとにしています。予測方法そのものが外れることもあるため、0%や100%と表示されることはありません。",
+    "science.p3": "<b>高確率で色鮮やか</b>は65%以上、<b>期待できそう</b>は40〜64%、<b>可能性あり</b>は20〜39%、<b>可能性は低い</b>は20%未満です。各予報の下のバーは、計算結果が「色鮮やか」「少し色づく」「色づかない」にどう分かれたかを示します。次に開いたときには、前回から確率がどう変わったかも表示します。",
+    "science.p4": "見頃の時間帯は、太陽が地平線のすぐ上から約4°下までの間にある時間で、このとき雲が下から照らされます。どんなモデルも雲の一つひとつの位置までは予測できないので、約束ではなく確率として見てください。30%の日に見事に染まることもあれば、70%の日が空振りに終わることもあります。3日より先の予報は、あくまで早めの目安です。",
+    "science.data": "データ：<code>ensemble-api.open-meteo.com</code>（ECMWF IFSアンサンブル、51メンバー）、<code>air-quality-api.open-meteo.com</code>（CAMSエアロゾル）、都市検索は <code>geocoding-api.open-meteo.com</code>。すべて無料、APIキー不要。",
     "footer.host": "単一の静的HTMLファイル — GitHub Pages、Netlify、Cloudflare Pagesで無料ホスティング可能。",
     "footer.credit": '気象＆天文: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>。追跡なし、Cookieなし。',
   },
 
   zh: {
     "app.title": "天空色彩预报",
-    "app.subtitle": "使用 Open‑Meteo 的云量、湿度和能见度数据，预测你所在地未来几天日出和日落的色彩丰富程度。无需账户、无需 API 密钥、完全免费。",
+    "app.tagline": "何时抬头看天",
+    "app.subtitle": "告诉你所在地什么时候可能出现绚丽的日出或日落，以及预报有多大把握。免费，无需账户，无需 API 密钥。",
     "search.placeholder": "输入城市（例如：雷克雅未克、东京、博伊西）…",
     "button.search": "搜索",
     "button.location": "📍 使用我的位置",
-    "top.label": "未来 3 天内的最佳时段",
-    "top.sunset": "🌇 日落",
-    "top.sunrise": "🌅 日出",
-    "top.range": "{0} 之间出门（峰值 {1}）。",
+    "top.sunset": "日落",
+    "top.sunrise": "日出",
     "place.forecast": "<strong>{0}</strong> 的预报",
     "place.yourLocation": "你的位置（{0}, {1}）",
-    "day.subtitle": "日出与日落色彩预报",
-    "meta.window": "时段",
-    "meta.clouds": "云量",
-    "meta.cloudLow": "低云",
-    "meta.cloudMid": "中云",
-    "meta.cloudHigh": "高云",
-    "meta.humidity": "湿度",
-    "meta.visibility": "能见度",
-    "meta.colorPotential": "色彩潜力",
-    "meta.stability": "可信度",
-    "stability.high": "高",
-    "stability.medium": "中",
-    "stability.low": "低",
-    "quality.spectacular": "壮观",
-    "quality.vibrant": "鲜艳",
-    "quality.pleasant": "宜人",
-    "quality.mediocre": "一般",
-    "quality.drab": "平淡",
     "status.start": '点击"使用我的位置"或搜索城市以开始。',
     "status.fetching": "正在获取预报…",
     "status.askLocation": "正在向浏览器请求位置…",
@@ -617,48 +847,68 @@ const I18N = {
     "status.noMatch": "未找到 {0}",
     "status.searchFail": "搜索失败: {0}",
     "status.loadFail": "无法加载预报。{0}",
-    "score.title": "天空色彩评分 0–100",
-    "science.summary": "评分如何计算",
-    "science.p1": "绚丽的日出和日落需要高层（卷云）和中层（高积云/高层云）云作为反射低角度阳光的<b>画布</b>，同时需要太阳方向的<b>清澈地平线</b>让光线抵达这些云。近处的低云会挡住整个表演。",
-    "science.p2": "对于每次日出/日落，我们从 Open‑Meteo 拉取逐小时预报（无需 API 密钥），并将以下信号合成为 0–100 的分值：",
-    "science.bullets": "• <b>中层云量</b>（权重 30%）— 30–60% 最佳。<br/>• <b>高层云量</b>（权重 25%）— 30–70% 最佳。<br/>• <b>低层云量</b>（权重 20%）— 超过 ~30% 扣分，越少越好。<br/>• <b>地表湿度</b>（权重 15%）— 湿度越低色彩越纯净。<br/>• <b>能见度</b>（权重 10%）— 越高越鲜艳。",
-    "science.stability": "之前的版本将单个确定性预报在 ±25 分钟时段上取平均——有帮助，但预报更新时仍会跳动。现在每个事件有两个数字：<b>色彩潜力</b>（集合中位数）表示天空可能有多鲜艳；<b>稳定性</b>（来自集合分散度）表示成员之间的一致程度。主分数把两者结合——成员不一致时会向中性收缩，避免你围绕一个脆弱的高点做计划。预报范围是 3 天——这是集合足够一致、瞄一眼就值得信赖的范围。",
-    "science.astro": "日出/日落时刻直接来自 Open‑Meteo 的每日天文字段，由 NOAA 标准太阳位置算法计算，精确到分钟。\"最佳时段\"大约是事件前 25 分钟到事件后 25 分钟，涵盖黄金时段到蓝调时段的早期。",
-    "science.data": "数据源：天气 <code>ensemble-api.open-meteo.com</code>，城市搜索 <code>geocoding-api.open-meteo.com</code>。均免费且支持 CORS。",
+    "status.updated": "{0}更新。",
+    "status.noSun": "未来 5 天这里没有日出和日落，因此没有可预报的内容。",
+    "hero.next": "即将到来",
+    "hero.best": "未来 5 天的最佳机会",
+    "hero.chanceOf": "天空绚丽的概率",
+    "hero.window": "{0} 之间记得抬头看看，色彩预计在 {1} 左右最浓。",
+    "hero.sameBest": "这也是未来 5 天的最佳机会。",
+    "hero.noneGood": "暂时还看不到绚丽天空的迹象。日子越近，预报越准，明天再来看看吧。",
+    "hero.early": "早期展望：提前这么多天的预报经常会变。",
+    "verdict.likely": "很可能绚丽",
+    "verdict.good": "机会不错",
+    "verdict.possible": "有可能",
+    "verdict.unlikely": "可能性小",
+    "reason.lit": "头顶有云，低垂的太阳可以毫无遮挡地从下方将其照亮。",
+    "reason.partial": "可能会略有色彩，但多半不会铺满大片天空。",
+    "reason.blocked": "太阳方向的云很可能会挡住光线。",
+    "reason.lowdeck": "头顶的低云很可能会遮住天空。",
+    "reason.clear": "大致晴朗：地平线上有柔和的光晕，但没什么云可以被照亮。",
+    "reason.mixed": "各次模拟结果不一，关键要看云的边缘最终落在哪里。",
+    "reason.hazy": "霾很可能会让色彩变淡。",
+    "trend.up": "较{1}的 {0}% 上升",
+    "trend.down": "较{1}的 {0}% 下降",
+    "trend.steady": "与{1}的 {0}% 基本持平",
+    "timeline.label": "未来 5 天天空绚丽的概率",
+    "aria.event": "{1}{0}：概率 {2}%，{3}",
+    "bar.colorful": "绚丽",
+    "bar.some": "略有色彩",
+    "bar.plain": "平淡",
+    "meta.window": "最佳时段",
+    "meta.clouds": "云量",
+    "meta.cloudLow": "低云",
+    "meta.cloudMid": "中云",
+    "meta.cloudHigh": "高云",
+    "meta.path": "太阳方向",
+    "path.open": "无遮挡",
+    "path.partial": "部分遮挡",
+    "path.blocked": "被遮挡",
+    "meta.air": "空气",
+    "air.clear": "通透",
+    "air.hazy": "有霾",
+    "air.veryHazy": "霾较重",
+    "science.summary": "预报原理",
+    "science.p1": "绚丽的日出或日落需要同时具备三个条件：<b>充当画布的云</b>（中云和高云效果最好）；<b>太阳方向没有遮挡</b>，让低角度的光线从云层下方穿过，自下而上把云照亮；以及<b>洁净的空气</b>，色彩才不会发白变淡。晴空只有柔和的光晕；如果太阳方向云层厚实，就什么也看不到。",
+    "science.p2": "对于每次日出和日落，本应用会评估 ECMWF 集合预报的 51 次模拟，每次模拟都是略有不同但合理的天气情形。我们会检查每次模拟中你头顶以及朝太阳方向最远 320 公里的三个点上的云层，再根据气溶胶预报对霾的影响进行修正。显示的<b>概率</b>根据最终出现绚丽天空的模拟所占的比例得出。它不会显示为 0% 或 100%，因为这种方法本身也可能出错。",
+    "science.p3": "<b>很可能绚丽</b>表示 65% 或以上，<b>机会不错</b>为 40–64%，<b>有可能</b>为 20–39%，<b>可能性小</b>为低于 20%。每条预报下方的条形图显示各次模拟在绚丽、略有色彩和平淡之间的分布。再次访问时，应用会显示每个概率自你上次查看以来的变化。",
+    "science.p4": "观赏时段涵盖太阳略高于地平线到低于地平线约 4° 的这段时间，此时云层会被从下方照亮。没有任何模型能准确预测每一朵云的位置，所以请把这些数字看作概率，而不是承诺：30% 的日子有时会带来惊喜，70% 的日子有时也会落空。超过 3 天的预报只能作为早期参考。",
+    "science.data": "数据：<code>ensemble-api.open-meteo.com</code>（ECMWF IFS 集合预报，51 个成员）、<code>air-quality-api.open-meteo.com</code>（CAMS 气溶胶），城市搜索使用 <code>geocoding-api.open-meteo.com</code>。全部免费，无需 API 密钥。",
     "footer.host": "单一静态 HTML 文件 — 可免费托管于 GitHub Pages、Netlify 或 Cloudflare Pages。",
     "footer.credit": '气象与天文：<a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>。无追踪，无 Cookie。',
   },
 
   ko: {
     "app.title": "하늘 색 예보",
-    "app.subtitle": "Open‑Meteo의 구름·습도·시정 데이터를 사용해, 당신의 위치에서 앞으로 며칠간 일출과 일몰이 얼마나 다채로울지 예측합니다. 계정 없음, API 키 없음, 완전 무료.",
+    "app.tagline": "하늘을 올려다볼 시간",
+    "app.subtitle": "내가 있는 곳에서 언제 다채로운 일출이나 일몰을 볼 수 있을지, 예보가 얼마나 확실한지 알려 드립니다. 무료, 계정 없음, API 키 없음.",
     "search.placeholder": "도시 입력 (예: 레이캬비크, 도쿄, 보이시)…",
     "button.search": "검색",
     "button.location": "📍 내 위치 사용",
-    "top.label": "앞으로 3일 중 최고의 시간대",
-    "top.sunset": "🌇 일몰",
-    "top.sunrise": "🌅 일출",
-    "top.range": "{0} 사이에 밖으로 (정점 {1}).",
+    "top.sunset": "일몰",
+    "top.sunrise": "일출",
     "place.forecast": "<strong>{0}</strong> 예보",
     "place.yourLocation": "내 위치 ({0}, {1})",
-    "day.subtitle": "일출·일몰 색 예보",
-    "meta.window": "시간대",
-    "meta.clouds": "구름",
-    "meta.cloudLow": "하층",
-    "meta.cloudMid": "중층",
-    "meta.cloudHigh": "상층",
-    "meta.humidity": "습도",
-    "meta.visibility": "시정",
-    "meta.colorPotential": "색채 잠재력",
-    "meta.stability": "신뢰도",
-    "stability.high": "높음",
-    "stability.medium": "중간",
-    "stability.low": "낮음",
-    "quality.spectacular": "장관",
-    "quality.vibrant": "선명",
-    "quality.pleasant": "괜찮음",
-    "quality.mediocre": "평범",
-    "quality.drab": "단조로움",
     "status.start": '"내 위치 사용"을 누르거나 도시를 검색해 시작하세요.',
     "status.fetching": "예보 가져오는 중…",
     "status.askLocation": "브라우저에 위치 요청 중…",
@@ -669,48 +919,68 @@ const I18N = {
     "status.noMatch": "{0} 검색 결과 없음",
     "status.searchFail": "검색 실패: {0}",
     "status.loadFail": "예보를 불러오지 못했습니다. {0}",
-    "score.title": "하늘 색 점수 0–100",
-    "science.summary": "점수 계산 방식",
-    "science.p1": "선명한 일출과 일몰에는 낮은 각도의 햇빛이 반사될 상층(권운)과 중층(고적운/고층운) 구름의 <b>캔버스</b>가 필요하지만, 그 빛이 그 구름에 닿으려면 태양 방향의 <b>맑은 수평선</b>도 필요합니다. 가까운 하층 구름은 쇼를 가립니다.",
-    "science.p2": "각 일출/일몰에 대해 Open‑Meteo의 시간별 예보(API 키 불필요)를 가져와 다음 신호를 0–100 점으로 합산합니다:",
-    "science.bullets": "• <b>중층 구름</b> (가중치 30%) — 30–60%가 최적.<br/>• <b>상층 구름</b> (가중치 25%) — 30–70%가 최적.<br/>• <b>하층 구름</b> (가중치 20%) — ~30% 초과 시 감점, 적을수록 좋음.<br/>• <b>지표 습도</b> (가중치 15%) — 낮을수록 색이 선명.<br/>• <b>시정</b> (가중치 10%) — 높을수록 생생함.",
-    "science.stability": "이전 버전은 단일 결정론적 예보를 ±25분 구간에 걸쳐 평균냈습니다 — 도움이 됐지만 예보가 갱신될 때마다 흔들렸습니다. 이제 각 이벤트에는 두 가지 숫자가 있습니다: <b>색채 잠재력</b>(앙상블 중앙값)은 하늘이 얼마나 화려할 수 있는지를, <b>안정성</b>(앙상블 분산에서)은 멤버들이 얼마나 일치하는지를 보여줍니다. 메인 점수는 두 가지를 결합 — 멤버들이 어긋나면 중립으로 당겨져, 깨지기 쉬운 정점을 두고 계획하지 않게 합니다. 예보 기간은 3일 — 앙상블이 충분히 일치해 한 눈에 신뢰할 수 있는 범위입니다.",
-    "science.astro": "일출·일몰 시각은 Open‑Meteo의 일일 천문 필드에서 바로 가져오며, NOAA 표준 태양 위치 알고리즘으로 분 단위 정확도로 계산됩니다. \"최적 구간\"은 대략 이벤트 25분 전부터 25분 후까지로, 골든 아워부터 블루 아워 초입까지 포함합니다.",
-    "science.data": "데이터: 날씨는 <code>ensemble-api.open-meteo.com</code>, 도시 검색은 <code>geocoding-api.open-meteo.com</code>. 둘 다 무료이며 CORS 지원.",
+    "status.updated": "{0} 업데이트됨.",
+    "status.noSun": "앞으로 5일 동안 이곳에서는 해가 뜨거나 지지 않아 예보할 내용이 없습니다.",
+    "hero.next": "다음 차례",
+    "hero.best": "앞으로 5일 중 최고의 기회",
+    "hero.chanceOf": "하늘이 다채로울 확률",
+    "hero.window": "{0} 사이에 하늘을 올려다보세요. 색은 {1}쯤 가장 짙을 것으로 보입니다.",
+    "hero.sameBest": "앞으로 5일 중 최고의 기회이기도 합니다.",
+    "hero.noneGood": "아직은 다채로운 하늘을 기대하기 어렵습니다. 날짜가 가까워질수록 예보가 정확해지니 내일 다시 확인해 보세요.",
+    "hero.early": "이른 전망: 이만큼 앞선 예보는 자주 바뀝니다.",
+    "verdict.likely": "다채로울 가능성 높음",
+    "verdict.good": "기대해 볼 만함",
+    "verdict.possible": "가능성 있음",
+    "verdict.unlikely": "가능성 낮음",
+    "reason.lit": "머리 위에 구름이 있고, 낮게 뜬 해가 막힘없이 아래쪽에서 구름을 비출 수 있습니다.",
+    "reason.partial": "하늘이 약간 물들 수 있지만, 넓게 퍼지지는 않을 것으로 보입니다.",
+    "reason.blocked": "태양 방향의 구름이 빛을 가릴 가능성이 높습니다.",
+    "reason.lowdeck": "머리 위의 낮은 구름이 하늘을 가릴 가능성이 높습니다.",
+    "reason.clear": "대체로 맑음: 지평선에 은은한 빛이 돌지만, 물들 구름이 거의 없습니다.",
+    "reason.mixed": "예보 시뮬레이션마다 결과가 다릅니다. 구름 가장자리가 어디에 놓이느냐에 달려 있습니다.",
+    "reason.hazy": "뿌연 공기 때문에 색이 흐려질 가능성이 높습니다.",
+    "trend.up": "{1} {0}%에서 상승",
+    "trend.down": "{1} {0}%에서 하락",
+    "trend.steady": "{1} {0}%와 거의 같음",
+    "timeline.label": "앞으로 5일간 하늘이 다채로울 확률",
+    "aria.event": "{1} {0}: 확률 {2}%, {3}",
+    "bar.colorful": "다채로움",
+    "bar.some": "약간 물듦",
+    "bar.plain": "밋밋함",
+    "meta.window": "최적 시간대",
+    "meta.clouds": "구름",
+    "meta.cloudLow": "하층",
+    "meta.cloudMid": "중층",
+    "meta.cloudHigh": "상층",
+    "meta.path": "태양 방향",
+    "path.open": "트여 있음",
+    "path.partial": "일부 가려짐",
+    "path.blocked": "가려짐",
+    "meta.air": "공기",
+    "air.clear": "깨끗함",
+    "air.hazy": "뿌연 편",
+    "air.veryHazy": "매우 뿌연 편",
+    "science.summary": "예보 방식",
+    "science.p1": "다채로운 일출이나 일몰에는 세 가지가 동시에 필요합니다. <b>캔버스가 되어 줄 구름</b>(중층과 상층 구름이 가장 좋음), 낮은 각도의 빛이 구름 아래로 들어와 밑에서 비출 수 있도록 <b>태양 쪽으로 트인 길</b>, 그리고 색이 바래지 않게 해 줄 <b>깨끗한 공기</b>입니다. 맑은 하늘은 은은한 빛만 남기고, 태양 방향에 두꺼운 구름이 있으면 아무것도 볼 수 없습니다.",
+    "science.p2": "일출과 일몰마다 ECMWF 앙상블 예보의 시뮬레이션 51개를 평가합니다. 각각은 조금씩 다르지만 실제로 일어날 법한 날씨입니다. 시뮬레이션마다 머리 위와 태양 방향으로 최대 320 km까지 세 지점의 구름층을 확인한 다음, 에어로졸 예보로 뿌연 공기의 영향을 반영합니다. 표시되는 <b>확률</b>은 하늘이 다채로워지는 시뮬레이션의 비율을 바탕으로 계산합니다. 예측 방법 자체가 틀릴 수도 있으므로 0%나 100%로 표시되지는 않습니다.",
+    "science.p3": "<b>다채로울 가능성 높음</b>은 65% 이상, <b>기대해 볼 만함</b>은 40–64%, <b>가능성 있음</b>은 20–39%, <b>가능성 낮음</b>은 20% 미만을 뜻합니다. 각 예보 아래의 막대는 시뮬레이션이 다채로움, 약간 물듦, 밋밋함으로 어떻게 나뉘는지 보여 줍니다. 다시 방문하면 지난 방문 이후 확률이 어떻게 달라졌는지도 알려 드립니다.",
+    "science.p4": "감상 시간대는 해가 지평선 바로 위에 있을 때부터 지평선 아래 약 4°에 있을 때까지로, 구름이 아래쪽에서 빛을 받는 시간입니다. 어떤 모델도 구름 하나하나의 위치까지 맞힐 수는 없으니 약속이 아닌 확률로 봐 주세요. 30%인 날에도 때로는 멋진 하늘이 펼쳐지고, 70%인 날에도 때로는 기대에 못 미칩니다. 3일보다 더 앞선 예보는 초기 신호일 뿐입니다.",
+    "science.data": "데이터: <code>ensemble-api.open-meteo.com</code>(ECMWF IFS 앙상블, 멤버 51개), <code>air-quality-api.open-meteo.com</code>(CAMS 에어로졸), 도시 검색은 <code>geocoding-api.open-meteo.com</code>. 모두 무료, API 키 없음.",
     "footer.host": "단일 정적 HTML 파일 — GitHub Pages, Netlify, Cloudflare Pages에서 무료로 호스팅.",
     "footer.credit": '날씨 및 천문: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. 추적 없음, 쿠키 없음.',
   },
 
   ar: {
     "app.title": "توقعات ألوان السماء",
-    "app.subtitle": "يتوقع مدى جمال ألوان الشروق والغروب في موقعك خلال الأيام القادمة باستخدام بيانات الغيوم والرطوبة والرؤية من Open‑Meteo. بدون حسابات، بدون مفاتيح API، مجاني تمامًا.",
+    "app.tagline": "متى تنظر إلى السماء",
+    "app.subtitle": "يخبرك متى يُرجَّح أن ترى شروقًا أو غروبًا زاهي الألوان في موقعك، وما مدى موثوقية التوقعات. مجاني، بدون حساب، بدون مفتاح API.",
     "search.placeholder": "اكتب اسم مدينة (مثال: ريكيافيك، طوكيو، بويزي)…",
     "button.search": "بحث",
     "button.location": "📍 استخدم موقعي",
-    "top.label": "أفضل وقت في الأيام الثلاثة القادمة",
-    "top.sunset": "🌇 الغروب",
-    "top.sunrise": "🌅 الشروق",
-    "top.range": "اخرج بين {0} (الذروة {1}).",
+    "top.sunset": "الغروب",
+    "top.sunrise": "الشروق",
     "place.forecast": "توقعات <strong>{0}</strong>",
     "place.yourLocation": "موقعك ({0}, {1})",
-    "day.subtitle": "توقعات ألوان الشروق والغروب",
-    "meta.window": "النافذة",
-    "meta.clouds": "الغيوم",
-    "meta.cloudLow": "منخفضة",
-    "meta.cloudMid": "متوسطة",
-    "meta.cloudHigh": "عالية",
-    "meta.humidity": "الرطوبة",
-    "meta.visibility": "الرؤية",
-    "meta.colorPotential": "إمكانات اللون",
-    "meta.stability": "الموثوقية",
-    "stability.high": "عالٍ",
-    "stability.medium": "متوسط",
-    "stability.low": "منخفض",
-    "quality.spectacular": "مذهل",
-    "quality.vibrant": "زاهي",
-    "quality.pleasant": "لطيف",
-    "quality.mediocre": "عادي",
-    "quality.drab": "باهت",
     "status.start": 'اضغط "استخدم موقعي" أو ابحث عن مدينة للبدء.',
     "status.fetching": "جارٍ جلب التوقعات…",
     "status.askLocation": "طلب الموقع من المتصفح…",
@@ -721,14 +991,53 @@ const I18N = {
     "status.noMatch": "لا نتائج لـ {0}",
     "status.searchFail": "فشل البحث: {0}",
     "status.loadFail": "تعذر تحميل التوقعات. {0}",
-    "score.title": "درجة ألوان السماء 0–100",
-    "science.summary": "كيف تُحسب الدرجة",
-    "science.p1": "تحتاج ألوان الشروق والغروب الزاهية إلى <b>لوحة</b> من الغيوم العالية (السمحاقية) والمتوسطة (ركامية/طبقية متوسطة) ينعكس عليها الضوء الأفقي، وكذلك إلى <b>أفق صافٍ</b> باتجاه الشمس حتى يصل الضوء إلى تلك الغيوم. الغيوم المنخفضة القريبة تحجب المشهد.",
-    "science.p2": "لكل شروق/غروب نجلب التوقعات الساعية من Open‑Meteo (بدون مفتاح)، ونجمع هذه الإشارات في درجة من 0 إلى 100:",
-    "science.bullets": "• <b>الغيوم المتوسطة</b> (وزن 30%) — الأفضل 30–60%.<br/>• <b>الغيوم العالية</b> (وزن 25%) — الأفضل 30–70%.<br/>• <b>الغيوم المنخفضة</b> (وزن 20%) — خصم فوق ~30%، كلما قلّت كان أفضل.<br/>• <b>الرطوبة</b> قرب السطح (وزن 15%) — الرطوبة الأقل = ألوان أنقى.<br/>• <b>الرؤية</b> (وزن 10%) — كلما زادت ازداد التوهج.",
-    "science.stability": "كانت النسخات السابقة تأخذ متوسط توقع واحد قطعي على نافذة ±25 دقيقة — مفيد، لكنه يبقى متذبذبًا عند تحديث التوقعات. الآن لكل حدث رقمان: <b>إمكانات اللون</b> (وسيط المجموعة) يخبرك بمدى احتمال زهو السماء، و<b>الاستقرار</b> (من تباين المجموعة) يخبرك بمدى توافق الأعضاء. تجمع الدرجة الرئيسية بينهما — عند اختلاف الأعضاء تُسحب نحو الحياد حتى لا تخطط على ذروة هشّة. الأفق 3 أيام — وهو المدى الذي يتفق فيه أعضاء المجموعة بما يكفي لجعل النظرة الأولى موثوقة.",
-    "science.astro": "أوقات الشروق والغروب تأتي من الحقول الفلكية اليومية في Open‑Meteo، محسوبة بخوارزمية NOAA القياسية لموضع الشمس — بدقة دقيقة. \"أفضل نافذة\" تمتد تقريبًا من 25 دقيقة قبل الحدث إلى 25 دقيقة بعده، ما يشمل الساعة الذهبية وبداية الساعة الزرقاء.",
-    "science.data": "البيانات: <code>ensemble-api.open-meteo.com</code> للطقس، <code>geocoding-api.open-meteo.com</code> للبحث عن المدن. كلاهما مجاني ويدعم CORS.",
+    "status.updated": "آخر تحديث: {0}.",
+    "status.noSun": "لا تشرق الشمس ولا تغرب هنا خلال الأيام الخمسة القادمة، لذا لا يوجد ما يمكن توقعه.",
+    "hero.next": "الموعد القادم",
+    "hero.best": "أفضل فرصة في الأيام الخمسة القادمة",
+    "hero.chanceOf": "فرصة سماء زاهية الألوان",
+    "hero.window": "انظر إلى السماء في هذه الفترة: {0}. يُتوقع أن تبلغ الألوان ذروتها نحو الساعة {1}.",
+    "hero.sameBest": "وهي أيضًا أفضل فرصة في الأيام الخمسة القادمة.",
+    "hero.noneGood": "لا تلوح في الأفق سماء زاهية الألوان حتى الآن. تزداد التوقعات دقة كلما اقترب اليوم، فعُد غدًا لإلقاء نظرة.",
+    "hero.early": "نظرة مبكرة: كثيرًا ما تتغير التوقعات البعيدة إلى هذا الحد.",
+    "verdict.likely": "زاهية على الأرجح",
+    "verdict.good": "فرصة جيدة",
+    "verdict.possible": "ممكن",
+    "verdict.unlikely": "مستبعد",
+    "reason.lit": "غيوم فوقك، والطريق مفتوح أمام الشمس المنخفضة لتضيئها من الأسفل.",
+    "reason.partial": "قد تظهر بعض الألوان، لكنها على الأرجح لن تغطي جزءًا كبيرًا من السماء.",
+    "reason.blocked": "من المرجح أن تحجب الغيوم في اتجاه الشمس الضوء.",
+    "reason.lowdeck": "من المرجح أن تحجب الغيوم المنخفضة فوقك السماء.",
+    "reason.clear": "صافية في معظمها: توهج خفيف عند الأفق، لكن الغيوم التي يمكن أن تضيئها الشمس قليلة.",
+    "reason.mixed": "نتائج المحاكاة متباينة، والأمر يتوقف على الموضع الذي ستنتهي عنده حافة الغيوم.",
+    "reason.hazy": "من المرجح أن يُبهت الهواء المغبر الألوان.",
+    "trend.up": "ارتفعت، وكانت {0}% {1}",
+    "trend.down": "انخفضت، وكانت {0}% {1}",
+    "trend.steady": "لم تتغير كثيرًا، وكانت {0}% {1}",
+    "timeline.label": "فرصة سماء زاهية الألوان خلال الأيام الخمسة القادمة",
+    "aria.event": "{0}، {1}: فرصة بنسبة {2}%، {3}",
+    "bar.colorful": "زاهية",
+    "bar.some": "بعض الألوان",
+    "bar.plain": "باهتة",
+    "meta.window": "أفضل وقت",
+    "meta.clouds": "الغيوم",
+    "meta.cloudLow": "منخفضة",
+    "meta.cloudMid": "متوسطة",
+    "meta.cloudHigh": "عالية",
+    "meta.path": "الطريق نحو الشمس",
+    "path.open": "مفتوح",
+    "path.partial": "محجوب جزئيًا",
+    "path.blocked": "محجوب",
+    "meta.air": "الهواء",
+    "air.clear": "نقي",
+    "air.hazy": "مغبر",
+    "air.veryHazy": "مغبر جدًا",
+    "science.summary": "كيف تعمل هذه التوقعات",
+    "science.p1": "يحتاج الشروق أو الغروب الزاهي الألوان إلى ثلاثة أمور معًا: <b>غيوم تؤدي دور اللوحة</b> (والأفضل هي المتوسطة والعالية)، و<b>طريق مفتوح نحو الشمس</b> حتى يتسلل الضوء المائل تحت تلك الغيوم ويضيئها من الأسفل، و<b>هواء نقي</b> حتى لا تبهت الألوان. السماء الصافية لا تعطي سوى توهج خفيف، أما الغيوم الكثيفة في اتجاه الشمس فلا تعطي شيئًا.",
+    "science.p2": "لكل شروق وغروب، يقيّم التطبيق 51 محاكاة من توقعات المجموعة لدى ECMWF، وكل منها صورة مختلفة قليلًا لكنها معقولة لحالة الطقس. تُفحص في كل محاكاة طبقات الغيوم فوقك وعند ثلاث نقاط حتى مسافة 320 كم في اتجاه الشمس، ثم تُعدَّل النتيجة وفق نقاء الهواء بالاستعانة بتوقعات الهباء الجوي. و<b>الفرصة</b> المعروضة مستمدة من نسبة عمليات المحاكاة التي تنتهي بسماء زاهية الألوان. ولا تظهر أبدًا بقيمة 0% أو 100%، لأن الطريقة نفسها قد تخطئ.",
+    "science.p3": "<b>زاهية على الأرجح</b> تعني 65% أو أكثر، و<b>فرصة جيدة</b> من 40% إلى 64%، و<b>ممكن</b> من 20% إلى 39%، و<b>مستبعد</b> أقل من 20%. يوضح الشريط أسفل كل توقع كيف تتوزع عمليات المحاكاة بين زاهية وبعض الألوان وباهتة. وعندما تعود، يعرض التطبيق كيف تغيّرت كل فرصة منذ زيارتك الأخيرة.",
+    "science.p4": "تمتد فترة المشاهدة من وجود الشمس فوق الأفق مباشرة إلى نزولها نحو 4° تحته، وهو الوقت الذي تُضاء فيه الغيوم من الأسفل. لا يستطيع أي نموذج تحديد مكان كل غيمة، فاعتبر هذه الأرقام احتمالات لا وعودًا: يوم بنسبة 30% قد يفاجئك أحيانًا، ويوم بنسبة 70% قد يخيّب ظنك أحيانًا. أما التوقعات لأكثر من 3 أيام فهي مجرد مؤشرات مبكرة.",
+    "science.data": "البيانات: <code>ensemble-api.open-meteo.com</code> (مجموعة ECMWF IFS، 51 عضوًا)، و<code>air-quality-api.open-meteo.com</code> (الهباء الجوي من CAMS)، و<code>geocoding-api.open-meteo.com</code> للبحث عن المدن. كلها مجانية وبدون مفتاح API.",
     "footer.host": "ملف HTML ثابت واحد — استضفه مجانًا على GitHub Pages أو Netlify أو Cloudflare Pages.",
     "footer.credit": 'الطقس والفلك: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open‑Meteo</a>. لا تتبّع، لا ملفات تعريف ارتباط.',
   },
@@ -746,161 +1055,1071 @@ function detectInitialLang() {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored && I18N[stored]) return stored;
   } catch (_) { /* localStorage may be blocked */ }
-  const nav = (navigator.language || "en").toLowerCase();
-  const base = nav.split("-")[0];
-  if (I18N[base]) return base;
-  for (const l of LANGS) if (nav.startsWith(l.code)) return l.code;
-  return "en";
+  const base = (navigator.language || "en").toLowerCase().split("-")[0];
+  return I18N[base] ? base : "en";
 }
 
+// Fills {0}, {1}... in a translated string. Some strings contain HTML, so escape
+// anything that comes from outside before passing it to one of those.
 function t(key, ...args) {
-  let s = (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
-  for (let i = 0; i < args.length; i++) {
-    s = s.split("{" + i + "}").join(args[i]);
-  }
-  return s;
+  return I18N[currentLang][key].replace(/\{(\d)\}/g, (_, i) => args[i]);
 }
 
-function localeForIntl() {
-  switch (currentLang) {
-    case "en": return "en-US";
-    case "es": return "es-ES";
-    case "fr": return "fr-FR";
-    case "de": return "de-DE";
-    case "pt": return "pt-BR";
-    case "it": return "it-IT";
-    case "ja": return "ja-JP";
-    case "zh": return "zh-CN";
-    case "ko": return "ko-KR";
-    case "ar": return "ar-SA";
-    default:   return "en-US";
-  }
-}
+// Arabic: Western digits, to match those written inside the translations, and
+// the Gregorian calendar, which not every browser picks for ar-SA by itself.
+const INTL_LOCALES = {
+  en: "en-US", es: "es-ES", fr: "fr-FR", de: "de-DE", pt: "pt-BR", it: "it-IT",
+  ja: "ja-JP", zh: "zh-CN", ko: "ko-KR", ar: "ar-SA-u-ca-gregory-nu-latn",
+};
+function localeForIntl() { return INTL_LOCALES[currentLang]; }
 
 function applyI18nStatic() {
   for (const el of document.querySelectorAll("[data-i18n]")) {
-    const key = el.getAttribute("data-i18n");
-    const html = el.hasAttribute("data-i18n-html");
-    const val = t(key);
-    if (html) el.innerHTML = val; else el.textContent = val;
+    const text = t(el.dataset.i18n);
+    if (el.hasAttribute("data-i18n-html")) el.innerHTML = text; else el.textContent = text;
   }
-  const ci = document.getElementById("cityInput");
-  if (ci) ci.placeholder = t("search.placeholder");
-  document.documentElement.setAttribute("lang", currentLang);
-  document.documentElement.setAttribute("dir", RTL_LANGS.has(currentLang) ? "rtl" : "ltr");
-  document.title = t("app.title") + " — " + (currentLang === "en"
-      ? "when to step outside"
-      : t("top.label").toLowerCase());
+  $("cityInput").placeholder = t("search.placeholder");
+  $("cityInput").setAttribute("aria-label", t("search.placeholder"));
+  document.documentElement.lang = currentLang;
+  document.documentElement.dir = RTL_LANGS.has(currentLang) ? "rtl" : "ltr";
+  document.title = t("app.title") + " - " + t("app.tagline");
 }
 
+// Everything is drawn again from memory; the forecast is not fetched again.
 function setLanguage(code) {
-  if (!I18N[code]) code = "en";
-  currentLang = code;
-  try { localStorage.setItem(STORAGE_KEY, code); } catch (_) {}
+  currentLang = I18N[code] ? code : "en";
+  try { localStorage.setItem(STORAGE_KEY, currentLang); } catch (_) { /* optional */ }
   applyI18nStatic();
-  if (lastState.events) {
-    renderPlace(lastState.placeLabel);
-    renderTopPick(lastState.events);
-    renderGrid(lastState.events);
+  render();
+}
+
+// ==== ENGINE START (pure logic: no DOM access, no top-level side effects) ====
+
+// ============================================================================
+// Engine: constants
+// ============================================================================
+
+const HOUR_MS = 3600000;
+const DAY_MS = 24 * HOUR_MS;
+
+const ENSEMBLE_MODEL = "ecmwf_ifs025"; // 51 members; the only ensemble with low/mid/high layers
+const FORECAST_DAYS = 5;
+const PATH_KM = [100, 200, 320];       // sample points toward the sun
+const AIR_PATH_INDEX = 1;              // haze is also sampled at PATH_KM[1] = 200 km
+const COLORFUL_T = 60;                 // member score that counts as a colorful sky
+const SOME_T = 35;                     // below this the sky is plain
+const DRESS_SIGMA = 10;                // score points; softens the hard thresholds
+const LAPSE_LOW = 0.03;                // chance of color even when every run says no...
+const LAPSE_HIGH = 0.08;               // ...and of a dud even when every run says yes
+const VERDICT_MIN = { likely: 65, good: 40, possible: 20 }; // on chance (%)
+const EARLY_HOURS = 72;                // beyond this lead time an event is an "early outlook"
+const MIN_MEMBERS = 10;
+const BEST_TIE_POINTS = 5;             // chances this close count as equal; the sooner one wins
+const AOD_CARRY_MS = 48 * HOUR_MS;     // how long the last haze value stays usable
+const AIR_TIMEOUT_MS = 8000;           // haze is optional, so never wait long for it
+
+const CACHE_TTL_MS = 30 * 60000;
+const SNAPSHOT_MIN_GAP_MS = 3 * HOUR_MS;
+const SNAPSHOT_MAX = 8;
+const SNAPSHOT_MAX_AGE_MS = 6 * DAY_MS;
+const TREND_MIN_DELTA = 10;            // smaller moves are shown as "steady"
+const CACHE_STORE = "skyColorForecast.cache";
+const TREND_STORE = "skyColorForecast.trend";
+
+const SUNRISE_ELEVATION = -0.833;      // sun's radius + refraction at the horizon
+
+// ============================================================================
+// Engine: small math helpers
+// ============================================================================
+
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function clamp01(x) { return clamp(x, 0, 1); }
+function toRad(deg) { return deg * Math.PI / 180; }
+function toDeg(rad) { return rad * 180 / Math.PI; }
+
+function smoothstep(lo, hi, x) {
+  const t = clamp01((x - lo) / (hi - lo));
+  return t * t * (3 - 2 * t);
+}
+
+// Standard normal CDF (Abramowitz & Stegun 7.1.26, error below 2e-7).
+function normalCdf(z) {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 +
+               t * (-1.453152027 + t * 1.061405429))));
+  const erf = 1 - poly * Math.exp(-x * x);
+  return z >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+
+function mean(values) { return values.reduce((a, b) => a + b, 0) / values.length; }
+
+// Linear-interpolated quantile of an unsorted array.
+function quantile(values, q) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const idx = (sorted.length - 1) * q;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+
+// ============================================================================
+// Engine: sun geometry (computed locally: asking the ensemble API for sun times
+// would be billed once per member and location)
+// ============================================================================
+
+// NOAA solar position: declination (degrees) and equation of time (minutes).
+function sunPosition(ms) {
+  const c = (ms / DAY_MS + 2440587.5 - 2451545) / 36525; // Julian centuries since J2000
+  const meanLon = toRad((280.46646 + c * (36000.76983 + c * 0.0003032)) % 360);
+  const anomaly = toRad(357.52911 + c * (35999.05029 - 0.0001537 * c));
+  const ecc = 0.016708634 - c * (0.000042037 + 0.0000001267 * c);
+  const center = Math.sin(anomaly) * (1.914602 - c * (0.004817 + 0.000014 * c)) +
+                 Math.sin(2 * anomaly) * (0.019993 - 0.000101 * c) +
+                 Math.sin(3 * anomaly) * 0.000289;
+  const node = toRad(125.04 - 1934.136 * c);
+  const apparentLon = meanLon + toRad(center - 0.00569 - 0.00478 * Math.sin(node));
+  const meanTilt = 23 + (26 + (21.448 - c * (46.815 + c * (0.00059 - c * 0.001813))) / 60) / 60;
+  const tilt = toRad(meanTilt + 0.00256 * Math.cos(node));
+  const decl = toDeg(Math.asin(Math.sin(tilt) * Math.sin(apparentLon)));
+  const y = Math.tan(tilt / 2) ** 2;
+  const eqTime = 4 * toDeg(
+    y * Math.sin(2 * meanLon) - 2 * ecc * Math.sin(anomaly) +
+    4 * ecc * y * Math.sin(anomaly) * Math.cos(2 * meanLon) -
+    0.5 * y * y * Math.sin(4 * meanLon) - 1.25 * ecc * ecc * Math.sin(2 * anomaly));
+  return { decl, eqTime };
+}
+
+// Instant (ms) at which the sun crosses `elevationDeg` around the solar noon
+// belonging to the given UTC day, on the way up (rising) or down. Null when the
+// sun never reaches that elevation. The result can fall on a neighbouring UTC
+// day for longitudes far from Greenwich.
+function sunElevationTime(dayUtcMs, lat, lon, elevationDeg, rising) {
+  const day = Math.floor(dayUtcMs / DAY_MS) * DAY_MS;
+  const sinLat = Math.sin(toRad(lat)), cosLat = Math.cos(toRad(lat));
+  let ms = day + (720 - 4 * lon) * 60000;
+  // The sun's position drifts during the day, so refine from solar noon.
+  for (let i = 0; i < 4; i++) {
+    const { decl, eqTime } = sunPosition(ms);
+    const cosHour = (Math.sin(toRad(elevationDeg)) - sinLat * Math.sin(toRad(decl))) /
+                    (cosLat * Math.cos(toRad(decl)));
+    if (!(cosHour >= -1 && cosHour <= 1)) return null;
+    const hourAngle = toDeg(Math.acos(cosHour)) * (rising ? -1 : 1);
+    ms = day + (720 - 4 * lon - eqTime + 4 * hourAngle) * 60000;
   }
-  if ($("status").textContent === "" || $("status").dataset.i18nKey === "status.start") {
-    setStatus(t("status.start"));
-    $("status").dataset.i18nKey = "status.start";
+  return ms;
+}
+
+// Compass bearings of sunrise and sunset. Clamped so it stays defined where the
+// sun only just clears the horizon.
+function sunAzimuths(lat, ms) {
+  const { decl } = sunPosition(ms);
+  const cosAz = Math.sin(toRad(decl)) / Math.max(1e-9, Math.cos(toRad(lat)));
+  const rise = toDeg(Math.acos(clamp(cosAz, -1, 1)));
+  return { rise, set: 360 - rise };
+}
+
+function round3(x) { return Math.round(x * 1000) / 1000; }
+
+// Rounded to 3 decimals in [-180, 180); 179.9996 rounds to 180 and has to wrap.
+function roundLon(lon) {
+  const r = round3(((lon + 180) % 360 + 360) % 360 - 180);
+  return r >= 180 ? r - 360 : r;
+}
+
+function destinationPoint(lat, lon, bearingDeg, km) {
+  const d = km / 6371;
+  const lat1 = toRad(lat), bearing = toRad(bearingDeg);
+  const sinLat2 = Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(bearing);
+  const dLon = Math.atan2(Math.sin(bearing) * Math.sin(d) * Math.cos(lat1),
+                          Math.cos(d) - Math.sin(lat1) * sinLat2);
+  return {
+    lat: round3(toDeg(Math.asin(clamp(sinLat2, -1, 1)))),
+    lon: roundLon(lon + toDeg(dLon)),
+  };
+}
+
+// Fixed order: [observer, set100, set200, set320, rise100, rise200, rise320].
+function requestPoints(lat, lon, nowMs) {
+  const az = sunAzimuths(lat, nowMs + FORECAST_DAYS * DAY_MS / 2);
+  return [
+    { lat: round3(lat), lon: roundLon(lon) },
+    ...PATH_KM.map(km => destinationPoint(lat, lon, az.set, km)),
+    ...PATH_KM.map(km => destinationPoint(lat, lon, az.rise, km)),
+  ];
+}
+
+// Best time to look, in minutes on the night side of the sunrise/sunset. Color
+// peaks just after the sun is gone, when clouds are lit from underneath; how
+// long that takes depends on latitude and season, so it follows sun elevation.
+// The clamps keep near-polar twilights from producing hours-long windows.
+function viewingWindow(kind, sunMs, dayUtcMs, lat, lon) {
+  const rising = kind === "sunrise";
+  const nightSide = rising ? -1 : 1;
+  const at = (elevation, lo, hi) => {
+    const ms = sunElevationTime(dayUtcMs, lat, lon, elevation, rising);
+    const minutes = ms == null ? (lo + hi) / 2 : clamp(nightSide * (ms - sunMs) / 60000, lo, hi);
+    return Math.round(sunMs + nightSide * minutes * 60000);
+  };
+  const daySideMs = at(2.5, -45, -5);
+  const peakMs = at(-1.5, 3, 25);
+  const nightSideMs = at(-4, 10, 50);
+  return {
+    peakMs,
+    winStartMs: rising ? nightSideMs : daySideMs,
+    winEndMs: rising ? daySideMs : nightSideMs,
+  };
+}
+
+// Every sunrise/sunset still worth looking at that the forecast could cover.
+// Empty during polar day and polar night.
+function listSunEvents(lat, lon, nowMs) {
+  const out = [];
+  for (const kind of ["sunrise", "sunset"]) {
+    const sunTime = dayMs => sunElevationTime(dayMs, lat, lon, SUNRISE_ELEVATION, kind === "sunrise");
+    for (let d = -1; d <= FORECAST_DAYS + 1; d++) {
+      const dayMs = nowMs + d * DAY_MS;
+      const sun = sunTime(dayMs);
+      if (sun == null) continue;
+      const sunMs = Math.round(sun);
+      const win = viewingWindow(kind, sunMs, dayMs, lat, lon);
+      // The cloud data starts at local midnight today and runs one day longer than
+      // FORECAST_DAYS (see ensembleUrl), so it reaches every event kept here.
+      if (win.winEndMs > nowMs && win.peakMs < nowMs + FORECAST_DAYS * DAY_MS) {
+        out.push({ kind, sunMs, prevSunMs: sunTime(dayMs - DAY_MS), ...win });
+      }
+    }
+  }
+  return out.sort((a, b) => a.sunMs - b.sunMs);
+}
+
+// ============================================================================
+// Engine: how colorful is one ensemble member's sky?
+//
+// Color needs three things at once, so they multiply: clouds overhead to act as
+// a canvas, an open path for the low sun to light them, and clean air.
+//
+// A ray that lights a cloud at height h from below grazes the surface about
+// sqrt(2 * R * h) away: ~140 km for low cloud (1.5 km), ~240 km for mid cloud
+// (4.5 km), ~340 km for high cloud (9 km). It therefore crosses the low-cloud
+// layer over most of the 100-320 km range and the mid layer near the far end.
+// Mid cloud close to the observer sits between the sun and the high cloud. The
+// obstruction weights below follow from that.
+// ============================================================================
+
+// Fraction of the color that survives haze, from aerosol optical depth.
+function clarity(aod) {
+  if (aod == null || !Number.isFinite(aod)) return 0.92; // unknown: assume ordinary air
+  const pts = [[0, 1], [0.15, 1], [0.4, 0.78], [0.8, 0.5], [1.5, 0.3]];
+  if (aod <= 0) return 1;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+    if (aod <= x1) return y0 + (y1 - y0) * (aod - x0) / (x1 - x0);
+  }
+  return 0.3;
+}
+
+// Cloud cover as fractions 0-1. `lowPath`/`midPath` are the covers at PATH_KM.
+function memberDiagnostics(low, mid, high, lowPath, midPath, aod) {
+  const [l1, l2, l3] = lowPath;
+  const [m1, m2, m3] = midPath;
+
+  // Canvas: what the observer can see, layer by layer from below.
+  const taper = c => c * (1 - 0.25 * c * c);           // full overcast is a slightly worse canvas
+  const canvasLow = 0.4 * low * (1 - 0.6 * low);       // low cloud is a weak, short-lived canvas
+  const canvasMid = (1 - low) * taper(mid);            // seen through the gaps in low cloud
+  const canvasHigh = (1 - low) * (1 - mid) * taper(high);
+
+  // Light path: how much gets through to each layer.
+  const open = obstruction => 1 - smoothstep(0.15, 0.70, clamp01(obstruction));
+  const tMid = open(0.25 * l1 + 0.40 * l2 + 0.35 * l3 + 0.60 * m3 ** 1.5);
+  const tHigh = open(0.30 * l2 + 0.60 * l3 + 0.40 * m1 + 0.30 * m2);
+  const tLow = open(0.60 * l1 + 0.35 * l2 + 0.05 * l3 + 0.10 * m2 + 0.20 * m3);
+
+  const A = canvasMid * tMid + 0.75 * canvasHigh * tHigh + canvasLow * tLow; // lit cloud area
+  const color = 1 - Math.exp(-A / 0.28);
+  const glow = 0.20 * (1 - low) * (1 - 0.5 * mid) * tLow; // clear-sky glow at the horizon
+  const clean = 100 * (glow + (1 - glow) * color);        // before haze mutes it
+  return {
+    score: clarity(aod) * clean,
+    clean,
+    A, tMid, tHigh, tLow,
+    canvasLow, canvasMid, canvasHigh,
+    canvas: canvasMid + canvasHigh + canvasLow,
+  };
+}
+
+function memberScore(low, mid, high, lowPath, midPath, aod) {
+  return memberDiagnostics(low, mid, high, lowPath, midPath, aod).score;
+}
+
+// ============================================================================
+// Engine: from member scores to a chance
+// ============================================================================
+
+function verdictFor(chance) {
+  if (chance >= VERDICT_MIN.likely) return "likely";
+  if (chance >= VERDICT_MIN.good) return "good";
+  if (chance >= VERDICT_MIN.possible) return "possible";
+  return "unlikely";
+}
+
+// Share of members above/below the thresholds. Each score is treated as a small
+// bell curve so that 59 and 61 do not count as completely different skies.
+// The runs only express doubt about the weather. This model of the light can be
+// wrong too (thick cirrus, a low deck too small to resolve), so the chance is
+// kept within 3-92% even when all runs agree.
+function aggregateScores(scores) {
+  const share = mean(scores.map(s => normalCdf((s - COLORFUL_T) / DRESS_SIGMA)));
+  const chance = Math.round(100 * (LAPSE_LOW + (1 - LAPSE_LOW - LAPSE_HIGH) * share));
+  const plain = Math.round(100 * mean(scores.map(s => normalCdf((SOME_T - s) / DRESS_SIGMA))));
+  const pPlain = Math.min(plain, 100 - chance); // independent rounding can add up to 101
+  return {
+    chance, pSome: 100 - chance - pPlain, pPlain,
+    median: Math.round(quantile(scores, 0.5)),
+    p25: Math.round(quantile(scores, 0.25)),
+    p75: Math.round(quantile(scores, 0.75)),
+    verdict: verdictFor(chance),
+  };
+}
+
+// Why a member's sky looks the way it does. Judged on the sky before haze, which
+// has its own flag; otherwise hazy air would be reported as blocked light.
+function classifyMember(low, diag) {
+  if (diag.clean >= COLORFUL_T) return "lit";
+  if (diag.clean >= SOME_T) return "partial";
+  if (low >= 0.7) return "lowdeck";
+  if (diag.canvas < 0.12 && low < 0.3) return "clear";
+  return "blocked";
+}
+
+// The one reason shown for an event. Related classes are counted together: runs
+// split between "lit" and "partial", or between two ways of losing the light,
+// agree on the outcome and only differ in degree.
+function reasonFor(classes, hazy, verdict) {
+  const count = { lit: 0, partial: 0, blocked: 0, lowdeck: 0, clear: 0 };
+  for (const c of classes) count[c]++;
+  const half = classes.length / 2;
+  let reason = "mixed";
+  if (count.lit >= half) reason = "lit";
+  else if (count.lit + count.partial >= half) reason = "partial";
+  else if (count.lowdeck + count.blocked >= half) reason = count.lowdeck > count.blocked ? "lowdeck" : "blocked";
+  else if (count.clear >= half) reason = "clear";
+  // The clouds would have done it, so haze is what spoils this one.
+  if (hazy && verdict === "unlikely" && (reason === "lit" || reason === "partial")) return "hazy";
+  // Next to a good verdict, "probably not across much of the sky" would contradict it.
+  if (reason === "partial" && (verdict === "good" || verdict === "likely")) return "lit";
+  return reason;
+}
+
+// Openness (%) of the light path to the layer that matters most in this event.
+// With hardly any cloud overhead that is the horizon glow, which low cloud blocks.
+function pathOpenness(diags) {
+  const avg = key => mean(diags.map(d => d[key]));
+  const layers = [
+    { t: "tMid", size: avg("canvasMid") },
+    { t: "tHigh", size: 0.75 * avg("canvasHigh") },
+    { t: "tLow", size: avg("canvasLow") },
+  ];
+  const main = avg("canvas") < 0.12 ? layers[2] : layers.reduce((a, b) => (b.size > a.size ? b : a));
+  return Math.round(100 * quantile(diags.map(d => d[main.t]), 0.5));
+}
+
+// ============================================================================
+// Engine: reading API responses
+// ============================================================================
+
+// Several locations come back as an array, a single one as a plain object.
+function asLocations(json) { return Array.isArray(json) ? json : [json]; }
+
+// Members by id. Keys look like `cloud_cover_low` (control run),
+// `cloud_cover_low_member07`, and carry a model suffix when several models are
+// requested: `cloud_cover_low_member07_ecmwf_ifs025_ensemble`.
+function parseMembers(hourly) {
+  const byId = {};
+  for (const key of Object.keys(hourly || {})) {
+    const m = /^cloud_cover_(low|mid|high)(?:_member(\d+))?(?:_(.+))?$/.exec(key);
+    if (!m || !Array.isArray(hourly[key])) continue;
+    const id = (m[3] || "") + "#" + (m[2] || "control");
+    (byId[id] = byId[id] || {})[m[1]] = hourly[key];
+  }
+  for (const id of Object.keys(byId)) {
+    if (!byId[id].low || !byId[id].mid || !byId[id].high) delete byId[id];
+  }
+  return byId;
+}
+
+// Position of an instant in ONE location's own time array (seconds). Locations
+// must never share an index: each array starts at that location's midnight.
+function locateTime(times, ms) {
+  const sec = ms / 1000;
+  if (!Array.isArray(times) || !times.length) return null;
+  const last = times.length - 1;
+  if (sec < times[0] || sec > times[last]) return null;
+  let i = 0;
+  while (i < last - 1 && times[i + 1] <= sec) i++;
+  if (i === last) return { i, f: 0 };
+  return { i, f: (sec - times[i]) / (times[i + 1] - times[i]) };
+}
+
+function valueAt(arr, pos) {
+  if (!arr || !pos) return null;
+  const a = arr[pos.i];
+  if (pos.f === 0) return a ?? null;
+  const b = arr[pos.i + 1];
+  if (pos.f === 1) return b ?? null;
+  return a == null || b == null ? null : a + (b - a) * pos.f;
+}
+
+// One location's aerosol optical depth. The haze forecast ends some hours before
+// the cloud forecast; haze changes slowly, so its last value is carried on for a
+// while. Assuming clean air instead made the last sunset look best in hazy cities.
+function locationAod(hourly, ms) {
+  const values = hourly.aerosol_optical_depth, times = hourly.time;
+  if (!Array.isArray(values) || !Array.isArray(times)) return null;
+  let last = values.length - 1;
+  while (last >= 0 && values[last] == null) last--;
+  if (last < 0) return null;
+  const ageMs = ms - times[last] * 1000;
+  if (ageMs > 0) return ageMs <= AOD_CARRY_MS ? values[last] : null;
+  return valueAt(values, locateTime(times, ms));
+}
+
+// Mean aerosol optical depth over the observer and 200 km toward the sun.
+// `airLocations` is [observer, set200, rise200], or null if that request failed.
+function aodAt(airLocations, kind, ms) {
+  if (!airLocations) return null;
+  const values = [airLocations[0], airLocations[kind === "sunset" ? 1 : 2]]
+    .map(loc => (loc && loc.hourly ? locationAod(loc.hourly, ms) : null))
+    .filter(v => v != null && Number.isFinite(v));
+  return values.length ? mean(values) : null;
+}
+
+function localDateKey(ms, utcOffsetSeconds) {
+  return new Date(ms + utcOffsetSeconds * 1000).toISOString().slice(0, 10);
+}
+
+// Identifies an event across visits. Where sunset drifts past local midnight, two
+// can fall on one date; the later is then "#2". This looks at the previous day's
+// sun time, not at the list, so the key stays the same once the first has passed.
+function eventKey({ kind, sunMs, prevSunMs }, utcOffsetSeconds) {
+  const date = localDateKey(sunMs, utcOffsetSeconds);
+  const second = prevSunMs != null && localDateKey(prevSunMs, utcOffsetSeconds) === date;
+  return kind + "|" + date + (second ? "#2" : "");
+}
+
+// Scores one sunrise/sunset. `locations` holds {times, members} in the order of
+// requestPoints(). Null when too few members have complete data.
+function scoreEvent(sunEvent, locations, airLocations, utcOffsetSeconds, nowMs) {
+  const { kind, sunMs, peakMs, winStartMs, winEndMs } = sunEvent;
+  const first = kind === "sunset" ? 1 : 1 + PATH_KM.length;
+  const spots = [locations[0], ...PATH_KM.map((_, i) => locations[first + i])];
+  if (spots.some(s => !s)) return null;
+  const pos = spots.map(s => locateTime(s.times, peakMs));
+  const aod = aodAt(airLocations, kind, peakMs);
+
+  const lows = [], mids = [], highs = [], diags = [], classes = [];
+  for (const id of Object.keys(spots[0].members)) {
+    // The same member everywhere: each run is one consistent weather map.
+    const cover = (spot, layer) => {
+      const member = spots[spot].members[id];
+      const v = member ? valueAt(member[layer], pos[spot]) : null;
+      return v == null ? null : clamp01(v / 100);
+    };
+    const low = cover(0, "low"), mid = cover(0, "mid"), high = cover(0, "high");
+    const lowPath = PATH_KM.map((_, i) => cover(i + 1, "low"));
+    const midPath = PATH_KM.map((_, i) => cover(i + 1, "mid"));
+    if ([low, mid, high, ...lowPath, ...midPath].some(v => v == null)) continue;
+    const diag = memberDiagnostics(low, mid, high, lowPath, midPath, aod);
+    lows.push(low); mids.push(mid); highs.push(high);
+    diags.push(diag);
+    classes.push(classifyMember(low, diag));
+  }
+  if (diags.length < MIN_MEMBERS) return null;
+
+  const medianPct = values => Math.round(100 * quantile(values, 0.5));
+  const summary = aggregateScores(diags.map(d => d.score));
+  const hazy = clarity(aod) <= 0.7;
+  const leadHours = Math.round((sunMs - nowMs) / HOUR_MS * 10) / 10;
+  return {
+    kind, sunMs, peakMs, winStartMs, winEndMs,
+    key: eventKey(sunEvent, utcOffsetSeconds),
+    ...summary,
+    reason: reasonFor(classes, hazy, summary.verdict),
+    hazy,
+    clouds: { low: medianPct(lows), mid: medianPct(mids), high: medianPct(highs) },
+    path: pathOpenness(diags),
+    aod: aod == null ? null : round3(aod),
+    members: diags.length,
+    leadHours,
+    early: leadHours > EARLY_HOURS,
+    trend: null,
+  };
+}
+
+// Turns the raw responses into scored events. `airJson` may be null.
+function scoreForecast(sunEvents, ensembleJson, airJson, nowMs) {
+  const raw = asLocations(ensembleJson);
+  const locations = raw.map(loc => loc && loc.hourly
+    ? { times: loc.hourly.time, members: parseMembers(loc.hourly) }
+    : null);
+  const observer = raw[0] || {};
+  const utcOffsetSeconds = Number.isFinite(observer.utc_offset_seconds) ? observer.utc_offset_seconds : 0;
+  const covered = locations[0]
+    ? sunEvents.filter(e => locateTime(locations[0].times, e.peakMs))
+    : sunEvents;
+  const air = airJson ? asLocations(airJson) : null;
+  const events = covered
+    .map(e => scoreEvent(e, locations, air, utcOffsetSeconds, nowMs))
+    .filter(Boolean);
+  // Missing data must not look like "the sun does not rise here".
+  if (covered.length && !events.length) throw new Error("The forecast service returned no usable data.");
+  return { events, timezone: observer.timezone || "UTC", utcOffsetSeconds };
+}
+
+// ============================================================================
+// Engine: network
+// ============================================================================
+
+function queryUrl(base, points, days, params) {
+  const query = {
+    latitude: points.map(p => p.lat).join(","),
+    longitude: points.map(p => p.lon).join(","),
+    ...params,
+    forecast_days: days,
+    timeformat: "unixtime",
+    timezone: "auto",
+  };
+  return base + "?" + Object.keys(query).map(k => k + "=" + query[k]).join("&");
+}
+
+// Costs about 107 of the free 10,000 daily calls (3 variables x 51 members / 10,
+// for 7 locations), so do not add variables or points lightly. Days are free up to
+// 14: the extra one completes the period late in the day, as day 1 is today.
+function ensembleUrl(points) {
+  return queryUrl("https://ensemble-api.open-meteo.com/v1/ensemble", points, FORECAST_DAYS + 1, {
+    hourly: "cloud_cover_low,cloud_cover_mid,cloud_cover_high",
+    models: ENSEMBLE_MODEL,
+    cell_selection: "nearest",
+  });
+}
+
+function airUrl(points) {
+  const set200 = points[1 + AIR_PATH_INDEX];
+  const rise200 = points[1 + PATH_KM.length + AIR_PATH_INDEX];
+  return queryUrl("https://air-quality-api.open-meteo.com/v1/air-quality",
+    [points[0], set200, rise200], FORECAST_DAYS, { hourly: "aerosol_optical_depth" });
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  let body = null;
+  try { body = await res.json(); } catch (_) { /* not JSON: report the status instead */ }
+  // The API explains errors (such as the rate limit) in `reason`.
+  if (!res.ok || !body || body.error) {
+    throw new Error((body && body.reason) || "HTTP " + res.status);
+  }
+  return body;
+}
+
+// Resolves to null on any failure or when the service is slow.
+async function fetchAir(points) {
+  let timer = 0;
+  const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), AIR_TIMEOUT_MS); });
+  try {
+    return await Promise.race([fetchJson(airUrl(points)), timeout]);
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 // ============================================================================
-// Scoring
+// Engine: cache and trend (both optional: storage may be blocked or full)
 // ============================================================================
 
-function bell(value, peak, sigma) {
-  const d = value - peak;
-  return 100 * Math.exp(-(d * d) / (2 * sigma * sigma));
+function locationKey(lat, lon) {
+  return lat.toFixed(1) + "," + lon.toFixed(1);
 }
 
-function lowCloudScore(low) {
-  if (low <= 20) return 100;
-  if (low <= 50) return 100 - ((low - 20) / 30) * 70;
-  if (low <= 100) return Math.max(0, 30 - ((low - 50) / 50) * 30);
-  return 0;
+function readStore(name) {
+  try {
+    const data = JSON.parse(localStorage.getItem(name));
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  } catch (_) {
+    return {};
+  }
 }
 
-function midCloudScore(mid)  { return bell(mid,  45, 25); }
-function highCloudScore(hi)  { return bell(hi,   50, 30); }
-
-function humidityScore(rh) {
-  if (rh <= 40) return 100;
-  if (rh <= 80) return 100 - ((rh - 40) / 40) * 60;
-  return Math.max(0, 40 - ((rh - 80) / 20) * 40);
+function writeStore(name, data) {
+  try { localStorage.setItem(name, JSON.stringify(data)); } catch (_) { /* optional */ }
 }
 
-function visibilityScore(visMeters) {
-  const km = visMeters / 1000;
-  if (km <= 5)  return (km / 5) * 30;
-  if (km <= 15) return 30 + ((km - 5) / 10) * 50;
-  if (km <= 24) return 80 + ((km - 15) / 9) * 20;
-  return 100;
+function isFresh(entry, nowMs) {
+  return !!entry && Array.isArray(entry.events) &&
+         entry.fetchedAtMs <= nowMs && nowMs - entry.fetchedAtMs < CACHE_TTL_MS;
 }
 
-function combinedScoreRaw(parts) {
-  const w = { mid: 0.30, high: 0.25, low: 0.20, hum: 0.15, vis: 0.10 };
-  return parts.mid * w.mid + parts.high * w.high + parts.low * w.low +
-         parts.hum * w.hum + parts.vis * w.vis;
+function readCache(lat, lon, nowMs) {
+  const entry = readStore(CACHE_STORE)[locationKey(lat, lon)];
+  return isFresh(entry, nowMs) ? entry : null;
 }
 
-function combinedScore(parts) {
-  return Math.round(combinedScoreRaw(parts));
+function writeCache(forecast, nowMs) {
+  const store = readStore(CACHE_STORE);
+  for (const key of Object.keys(store)) if (!isFresh(store[key], nowMs)) delete store[key];
+  store[locationKey(forecast.lat, forecast.lon)] = forecast;
+  writeStore(CACHE_STORE, store);
 }
 
-function qualityLabel(score){
-  if (score >= 80) return { key: "quality.spectacular", cls: "q-spec" };
-  if (score >= 65) return { key: "quality.vibrant",     cls: "q-vib"  };
-  if (score >= 50) return { key: "quality.pleasant",    cls: "q-ple"  };
-  if (score >= 35) return { key: "quality.mediocre",    cls: "q-med"  };
-  return            { key: "quality.drab",        cls: "q-drab" };
-}
-
-// ============================================================================
-// Time helpers
-// ============================================================================
-
-function parseLocalISO(s) { return new Date(s); }
-function formatTime(date) {
-  return date.toLocaleTimeString(localeForIntl(), { hour: 'numeric', minute: '2-digit' });
-}
-function formatDay(date) {
-  return date.toLocaleDateString(localeForIntl(), { weekday: 'long', month: 'short', day: 'numeric' });
-}
-function shortDay(date) {
-  return date.toLocaleDateString(localeForIntl(), { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-// Finds the hourly bucket whose timestamp is at or before `targetMs`, and
-// returns the interpolation fraction toward the next bucket. Enables linear
-// interpolation of any hourly variable at an arbitrary instant.
-function interpIndex(htMs, targetMs) {
-  if (htMs.length === 0) return { i0: 0, i1: 0, f: 0 };
-  if (targetMs <= htMs[0]) return { i0: 0, i1: 0, f: 0 };
-  const last = htMs.length - 1;
-  if (targetMs >= htMs[last]) return { i0: last, i1: last, f: 0 };
-  let i0 = 0;
-  while (i0 < last && htMs[i0 + 1] <= targetMs) i0++;
-  const i1 = i0 + 1;
-  const f = (targetMs - htMs[i0]) / (htMs[i1] - htMs[i0]);
-  return { i0, i1, f };
-}
-
-function interpAt(arr, i0, i1, f) {
-  if (!arr) return null;
-  const v0 = arr[i0], v1 = arr[i1];
-  if (v0 == null && v1 == null) return null;
-  if (v0 == null) return v1;
-  if (v1 == null) return v0;
-  return v0 + (v1 - v0) * f;
+// Fills `trend` on each event from earlier visits, then remembers this forecast.
+function applyTrend(events, lat, lon, nowMs) {
+  const store = readStore(TREND_STORE);
+  for (const key of Object.keys(store)) {
+    const kept = (Array.isArray(store[key]) ? store[key] : [])
+      .filter(s => s && s.e && s.t <= nowMs && nowMs - s.t <= SNAPSHOT_MAX_AGE_MS)
+      .sort((a, b) => a.t - b.t);
+    if (kept.length) store[key] = kept; else delete store[key];
+  }
+  const here = locationKey(lat, lon);
+  const snapshots = store[here] || [];
+  for (const e of events) {
+    const base = snapshots
+      .filter(s => s.t <= nowMs - SNAPSHOT_MIN_GAP_MS && Number.isFinite(s.e[e.key]))
+      .pop();
+    e.trend = base ? { delta: e.chance - base.e[e.key], from: base.e[e.key], sinceMs: base.t } : null;
+  }
+  const newest = snapshots[snapshots.length - 1];
+  if (events.length && (!newest || nowMs - newest.t >= SNAPSHOT_MIN_GAP_MS)) {
+    snapshots.push({ t: nowMs, e: Object.fromEntries(events.map(e => [e.key, e.chance])) });
+    store[here] = snapshots.slice(-SNAPSHOT_MAX);
+  }
+  writeStore(TREND_STORE, store);
 }
 
 // ============================================================================
-// Data fetching
+// Engine: public entry points
+// ============================================================================
+
+// Rejects only when the ensemble request fails; the message is fit to show.
+// `events` is empty when the sun does not rise or set in the period, in which
+// case nothing is fetched and the time zone is unknown (reported as UTC).
+async function buildForecast(lat, lon, nowMs) {
+  const cached = readCache(lat, lon, nowMs);
+  if (cached) {
+    return { ...cached, events: cached.events.filter(e => e.winEndMs > nowMs), fromCache: true, lat, lon };
+  }
+  const sunEvents = listSunEvents(lat, lon, nowMs);
+  if (!sunEvents.length) {
+    return { events: [], timezone: "UTC", utcOffsetSeconds: 0, fetchedAtMs: nowMs, fromCache: false, lat, lon };
+  }
+  const points = requestPoints(lat, lon, nowMs);
+  const [ensembleJson, airJson] = await Promise.all([fetchJson(ensembleUrl(points)), fetchAir(points)]);
+  const scored = scoreForecast(sunEvents, ensembleJson, airJson, nowMs);
+  applyTrend(scored.events, lat, lon, nowMs);
+  const forecast = { ...scored, fetchedAtMs: nowMs, fromCache: false, lat, lon };
+  writeCache(forecast, nowMs);
+  return forecast;
+}
+
+// The first event whose viewing window has not ended, or null.
+function pickNext(events, nowMs) {
+  return events.find(e => e.winEndMs > nowMs) || null;
+}
+
+// The most promising upcoming event, or null. Among near-equal chances the
+// sooner one wins: its forecast is firmer and there is still time for the rest.
+// Only within one verdict, so "unlikely" never displaces "possible".
+function pickBest(events, nowMs) {
+  const upcoming = events.filter(e => e.winEndMs > nowMs);
+  if (!upcoming.length) return null;
+  const top = upcoming.reduce((a, b) => (b.chance > a.chance ? b : a));
+  return upcoming.filter(e => e.verdict === top.verdict && e.chance >= top.chance - BEST_TIE_POINTS)
+    .reduce((a, b) => (b.sunMs < a.sunMs ? b : a));
+}
+
+// ==== ENGINE END ====
+
+// ============================================================================
+// Page state
+// ============================================================================
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  forecast: null,                      // result of buildForecast(), or null
+  place: null,                         // { name } from search, { lat, lon } from geolocation
+  status: { key: "status.start" },     // { key, args, isErr }: kept as a key so it can be translated again
+};
+
+// ============================================================================
+// Formatting (times are always on the forecast location's own clock)
+// ============================================================================
+
+// Falls back to the plain UTC offset if the browser does not know the zone.
+function formatInZone(ms, options) {
+  const { timezone, utcOffsetSeconds } = state.forecast;
+  try {
+    return new Intl.DateTimeFormat(localeForIntl(), { ...options, timeZone: timezone }).format(ms);
+  } catch (_) {
+    return new Intl.DateTimeFormat(localeForIntl(), { ...options, timeZone: "UTC" })
+      .format(ms + utcOffsetSeconds * 1000);
+  }
+}
+function formatTime(ms) { return formatInZone(ms, { hour: "numeric", minute: "2-digit" }); }
+function formatWindow(e) { return `${formatTime(e.winStartMs)} – ${formatTime(e.winEndMs)}`; }
+
+// Languages differ in how they write percentages ("80%", "80 %").
+function formatPercent(value) {
+  if (currentLang === "ar") return value + "%"; // Intl gives "٪", unlike the translated sentences
+  return new Intl.NumberFormat(localeForIntl(), { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
+}
+
+// Calendar days between two instants at the forecast location.
+function dayDifference(ms, fromMs) {
+  const day = at => Date.parse(localDateKey(at, state.forecast.utcOffsetSeconds)) / DAY_MS;
+  return day(ms) - day(fromMs);
+}
+
+function relativeTime(amount, unit) {
+  return new Intl.RelativeTimeFormat(localeForIntl(), { numeric: "auto" }).format(amount, unit);
+}
+
+function timeAgo(ms, nowMs) {
+  const age = Math.max(0, nowMs - ms);
+  if (age < 60000) return relativeTime(0, "second"); // "now"
+  if (age < HOUR_MS) return relativeTime(-Math.floor(age / 60000), "minute");
+  if (age < DAY_MS) return relativeTime(-Math.floor(age / HOUR_MS), "hour");
+  return relativeTime(dayDifference(ms, nowMs), "day");
+}
+
+// "Today" / "Tomorrow" with the date as an extra, or the weekday with the date.
+function dayNames(ms, nowMs) {
+  const diff = dayDifference(ms, nowMs);
+  const near = diff === 0 || diff === 1;
+  const name = near ? relativeTime(diff, "day") : formatInZone(ms, { weekday: "long" });
+  return {
+    name: name.charAt(0).toLocaleUpperCase(localeForIntl()) + name.slice(1),
+    date: formatInZone(ms, { ...(near && { weekday: "short" }), month: "short", day: "numeric" }),
+    // For running text, where a weekday needs its date next to it.
+    full: near ? name : formatInZone(ms, { weekday: "long", month: "short", day: "numeric" }),
+  };
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
+// ============================================================================
+// Rendering: pieces shared by the panels
+// ============================================================================
+
+const VERDICTS = ["likely", "good", "possible", "unlikely"]; // best first
+
+function icon(name, cls = "") {
+  return `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
+function kindLabel(e) { return t(e.kind === "sunset" ? "top.sunset" : "top.sunrise"); }
+
+function verdictPill(verdict) {
+  const filled = 3 - VERDICTS.indexOf(verdict);
+  const dots = [0, 1, 2].map(i => `<i${i < filled ? ' class="on"' : ""}></i>`).join("");
+  return `<span class="pill v-${verdict}"><span class="dots" aria-hidden="true">${dots}</span>${t("verdict." + verdict)}</span>`;
+}
+
+// "hazy" is a reason of its own when haze spoils a good sky, and otherwise a note
+// after the main reason.
+function reasonText(e) {
+  const parts = [t("reason." + e.reason)];
+  if (e.hazy && e.reason !== "hazy") parts.push(t("reason.hazy"));
+  return parts.join(" ");
+}
+
+function trendLine(e, nowMs) {
+  if (!e.trend) return "";
+  const { delta, from, sinceMs } = e.trend;
+  const move = Math.abs(delta) < TREND_MIN_DELTA ? "steady" : delta > 0 ? "up" : "down";
+  return `<p class="trend num ${move}">${icon(move)}${t("trend." + move, from, timeAgo(sinceMs, nowMs))}</p>`;
+}
+
+function earlyNote() {
+  return `<p class="early-note"><span class="hatch" aria-hidden="true"></span>${t("hero.early")}</p>`;
+}
+
+// The best bet is only worth pointing at once something is at least possible.
+function pickWorthwhile(events, nowMs) {
+  const best = pickBest(events, nowMs);
+  return best && best.chance >= VERDICT_MIN.possible ? best : null;
+}
+
+// ============================================================================
+// Rendering: decision panel
+// ============================================================================
+
+// "Look up between..." is an invitation, so an unlikely event only states its times.
+function pickWindowHtml(e) {
+  if (e.verdict === "unlikely") {
+    return `<dl class="pick-window num"><dt>${t("meta.window")}</dt><dd>${formatWindow(e)}</dd></dl>`;
+  }
+  return `<p class="pick-window num">${t("hero.window", `<b>${formatWindow(e)}</b>`, `<b>${formatTime(e.peakMs)}</b>`)}</p>`;
+}
+
+function pickHtml(e, labelKey, solo, nowMs) {
+  return `
+    <section class="pick v-${e.verdict}${solo ? " solo" : ""}">
+      <div>
+        <h2 class="pick-label">${t(labelKey)}</h2>
+        <p class="pick-when num">${icon(e.kind)}<span>${kindLabel(e)} ·</span> <span>${dayNames(e.sunMs, nowMs).name} ·</span> <span>${formatTime(e.sunMs)}</span></p>
+        <div class="pick-chance">
+          <div class="big num">${formatPercent(e.chance)}</div>
+          <div>${verdictPill(e.verdict)}<p class="caption">${t("hero.chanceOf")}</p></div>
+        </div>
+      </div>
+      <div>
+        <p class="pick-reason">${reasonText(e)}</p>
+        ${pickWindowHtml(e)}
+        ${trendLine(e, nowMs)}
+        ${e.early ? earlyNote() : ""}
+      </div>
+    </section>`;
+}
+
+function renderPicks(events, nowMs) {
+  const next = pickNext(events, nowMs);
+  const best = pickWorthwhile(events, nowMs);
+  if (best && best.key !== next.key) {
+    $("picks").innerHTML = pickHtml(next, "hero.next", false, nowMs) + pickHtml(best, "hero.best", false, nowMs);
+    return;
+  }
+  const note = best ? icon("star") + t("hero.sameBest") : t("hero.noneGood");
+  $("picks").innerHTML = pickHtml(next, "hero.next", true, nowMs) + `<p class="pick-note">${note}</p>`;
+}
+
+// ============================================================================
+// Rendering: timeline strip
+// ============================================================================
+
+// Consecutive events that share a calendar day at the location.
+function groupByDay(events) {
+  const days = [];
+  for (const e of events) {
+    const date = localDateKey(e.sunMs, state.forecast.utcOffsetSeconds);
+    if (!days.length || days[days.length - 1].date !== date) days.push({ date, events: [] });
+    days[days.length - 1].events.push(e);
+  }
+  return days;
+}
+
+function columnHtml(e, isBest, nowMs) {
+  const label = t("aria.event", kindLabel(e), dayNames(e.sunMs, nowMs).full, e.chance, t("verdict." + e.verdict));
+  return `
+    <button type="button" class="col v-${e.verdict}${isBest ? " best" : ""}${e.early ? " early" : ""}" data-key="${e.key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+      ${isBest ? icon("star", "star") : ""}
+      <span class="pct num">${formatPercent(e.chance)}</span>
+      <span class="track"><span class="fill" style="height:${e.chance}%"></span></span>
+      ${icon(e.kind)}
+    </button>`;
+}
+
+function renderTimeline(events, nowMs) {
+  const best = pickWorthwhile(events, nowMs);
+  $("strip").innerHTML = groupByDay(events).map(day => `
+    <li class="strip-day" style="--n:${day.events.length}">
+      <div class="strip-cols">${day.events.map(e => columnHtml(e, e === best, nowMs)).join("")}</div>
+      <span class="strip-name" aria-hidden="true">${formatInZone(day.events[0].sunMs, { weekday: "short" })}</span>
+    </li>`).join("");
+  $("key").innerHTML =
+    VERDICTS.map(v => `<li class="v-${v}"><span class="swatch"></span>${t("verdict." + v)}</li>`).join("") +
+    (events.some(e => e.early) ? `<li><span class="hatch"></span>${t("hero.early")}</li>` : "");
+}
+
+let flashTimer = 0;
+
+// Jumps from a column to its forecast in the cards and marks it for a moment.
+function showEvent(key) {
+  const target = [...document.querySelectorAll(".event")].find(el => el.dataset.key === key);
+  if (!target) return;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll(".event.flash").forEach(el => el.classList.remove("flash"));
+  target.classList.add("flash");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => target.classList.remove("flash"), 2200);
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+}
+
+// ============================================================================
+// Rendering: day cards
+// ============================================================================
+
+function pathWord(openness) {
+  return t(openness >= 70 ? "path.open" : openness >= 30 ? "path.partial" : "path.blocked");
+}
+
+function airWord(aod) {
+  return t(aod < 0.2 ? "air.clear" : aod < 0.5 ? "air.hazy" : "air.veryHazy");
+}
+
+function factsHtml(e) {
+  const clouds = [["meta.cloudLow", e.clouds.low], ["meta.cloudMid", e.clouds.mid], ["meta.cloudHigh", e.clouds.high]]
+    .map(([key, cover]) => `<span>${t(key)} ${formatPercent(cover)}</span>`).join("");
+  const facts = [["meta.window", `<span>${formatWindow(e)}</span>`], ["meta.clouds", clouds], ["meta.path", pathWord(e.path)]];
+  if (e.aod != null) facts.push(["meta.air", airWord(e.aod)]);
+  return `<dl class="facts num">${facts.map(([key, value]) => `<dt>${t(key)}</dt><dd>${value}</dd>`).join("")}</dl>`;
+}
+
+function eventHtml(e, isBest, showEarlyNote, nowMs) {
+  const split = [["colorful", e.chance], ["some", e.pSome], ["plain", e.pPlain]];
+  return `
+    <article class="event${e.early ? " early" : ""}" data-key="${e.key}" tabindex="-1">
+      ${showEarlyNote ? earlyNote() : ""}
+      <div class="event-head">
+        <h4>${icon(e.kind)} ${kindLabel(e)} <span class="time num">${formatTime(e.sunMs)}</span></h4>
+        <div class="chance num">${formatPercent(e.chance)}</div>
+      </div>
+      ${verdictPill(e.verdict)}
+      ${isBest ? `<p class="best-tag">${icon("star")}${t("hero.best")}</p>` : ""}
+      <div class="bar" aria-hidden="true">${split.filter(([, share]) => share > 0)
+        .map(([name, share]) => `<span class="b-${name}" style="flex:${share} 1 0"></span>`).join("")}</div>
+      <ul class="split num">${split
+        .map(([name, share]) => `<li class="b-${name}"><span class="swatch"></span>${t("bar." + name)} ${formatPercent(share)}</li>`).join("")}</ul>
+      <p class="reason">${reasonText(e)}</p>
+      ${trendLine(e, nowMs)}
+      ${factsHtml(e)}
+    </article>`;
+}
+
+function renderGrid(events, nowMs) {
+  const best = pickWorthwhile(events, nowMs);
+  $("grid").innerHTML = groupByDay(events).map(day => {
+    const { name, date } = dayNames(day.events[0].sunMs, nowMs);
+    // Once per card is enough: every event after the first early one is early too.
+    const firstEarly = day.events.find(e => e.early);
+    return `
+      <section class="card">
+        <header><h3>${name}</h3><span class="date num">${date}</span></header>
+        ${day.events.map(e => eventHtml(e, e === best, e === firstEarly, nowMs)).join("")}
+      </section>`;
+  }).join("");
+}
+
+// ============================================================================
+// Rendering: page
+// ============================================================================
+
+function renderPlace() {
+  const { place } = state;
+  if (!place) { $("place").textContent = ""; return; }
+  const name = place.name || t("place.yourLocation", place.lat.toFixed(2) + "°", place.lon.toFixed(2) + "°");
+  $("place").innerHTML = t("place.forecast", `<bdi>${escapeHtml(name)}</bdi>`); // names come from the geocoder
+}
+
+function renderStatus() {
+  const { key, args = [], isErr } = state.status;
+  $("status").textContent = key === "status.updated"
+    ? t(key, timeAgo(state.forecast.fetchedAtMs, Date.now()))
+    : t(key, ...args);
+  $("status").classList.toggle("err", !!isErr);
+}
+
+function setStatus(key, { args, isErr } = {}) {
+  state.status = { key, args, isErr };
+  $("status").setAttribute("aria-live", "polite");
+  renderStatus();
+}
+
+let drawnFor = ""; // what the panels were last drawn for, see refreshClock()
+
+function viewKey(events, nowMs) {
+  return events.length ? events[0].key + localDateKey(nowMs, state.forecast.utcOffsetSeconds) : "";
+}
+
+function upcomingEvents(nowMs) {
+  return state.forecast ? state.forecast.events.filter(e => e.winEndMs > nowMs) : [];
+}
+
+function render() {
+  const nowMs = Date.now();
+  const events = upcomingEvents(nowMs);
+  renderPlace();
+  renderStatus();
+  $("results").classList.toggle("hide", !events.length);
+  document.body.classList.toggle("has-forecast", events.length > 0);
+  drawnFor = viewKey(events, nowMs);
+  if (!events.length) return;
+  renderPicks(events, nowMs);
+  renderTimeline(events, nowMs);
+  renderGrid(events, nowMs);
+}
+
+// Keeps a page that stays open honest: "Updated ..." ages, and a finished event
+// or a new day moves the panels on. Does not fetch anything.
+function refreshClock() {
+  if (!state.forecast || document.hidden) return;
+  $("status").setAttribute("aria-live", "off"); // a passing minute is not news
+  const nowMs = Date.now();
+  if (viewKey(upcomingEvents(nowMs), nowMs) !== drawnFor) render(); else renderStatus();
+}
+
+// ============================================================================
+// Loading a forecast
+// ============================================================================
+
+// Every search, location request and load takes a ticket. A slow answer whose
+// ticket is no longer the newest is dropped, so it cannot replace a later one.
+let latestTicket = 0;
+
+function takeTicket() {
+  $("results").removeAttribute("aria-busy"); // whatever was loading no longer counts
+  return ++latestTicket;
+}
+
+async function runForCoords(lat, lon, place) {
+  const ticket = takeTicket();
+  setStatus("status.fetching");
+  $("results").setAttribute("aria-busy", "true"); // the old forecast stays, dimmed, until the new one is in
+  let forecast = null, error = null;
+  try {
+    forecast = await buildForecast(lat, lon, Date.now());
+  } catch (e) {
+    error = e;
+  }
+  if (ticket !== latestTicket) return;
+  $("results").removeAttribute("aria-busy");
+  // On failure nothing may stay on screen that belongs to the previous place.
+  state.forecast = forecast;
+  state.place = place;
+  if (error) setStatus("status.loadFail", { args: [error.message], isErr: true });
+  else {
+    rememberPlace(lat, lon, place);
+    setStatus(forecast.events.length ? "status.updated" : "status.noSun");
+  }
+  render();
+}
+
+// ============================================================================
+// Last place (optional): brings a returning visitor straight to the forecast
+// and to how it has moved
+// ============================================================================
+
+const PLACE_STORE = "skyColorForecast.place";
+
+function rememberPlace(lat, lon, place) {
+  writeStore(PLACE_STORE, { lat, lon, ...(place.name && { name: place.name }) });
+}
+
+function restorePlace() {
+  const { lat, lon, name } = readStore(PLACE_STORE);
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || ![lat, lon].every(Number.isFinite)) return;
+  const named = typeof name === "string" && name;
+  if (named) cityInput.value = name;
+  runForCoords(lat, lon, named ? { name } : { lat, lon });
+}
+
+// ============================================================================
+// City search and location
 // ============================================================================
 
 async function geocode(query) {
@@ -910,492 +2129,109 @@ async function geocode(query) {
   url.searchParams.set("language", currentLang);
   url.searchParams.set("format", "json");
   const res = await fetch(url);
-  if (!res.ok) throw new Error("Geocoding failed: " + res.status);
+  if (!res.ok) throw new Error("HTTP " + res.status);
   const data = await res.json();
   return data.results || [];
 }
 
-async function fetchForecast(lat, lon) {
-  // Two parallel calls. The deterministic forecast supplies layered low/mid/high
-  // cloud cover (the physics the score formula needs). The ensemble call exposes
-  // only total cloud cover across its members — Open-Meteo's ensemble products
-  // don't split layers — so it serves a different role: 31 perturbed views of
-  // the atmosphere whose disagreement is a real, physically grounded measure of
-  // forecast uncertainty. We score each ensemble member with a simpler proxy
-  // (total cloud + RH + visibility) and use the IQR across members as the
-  // confidence signal that shrinks the planning score toward neutral.
-  const detUrl = new URL("https://api.open-meteo.com/v1/forecast");
-  detUrl.searchParams.set("latitude",  String(lat));
-  detUrl.searchParams.set("longitude", String(lon));
-  detUrl.searchParams.set("hourly",
-    "cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,visibility");
-  detUrl.searchParams.set("daily", "sunrise,sunset");
-  detUrl.searchParams.set("timezone", "auto");
-  detUrl.searchParams.set("forecast_days", String(FORECAST_DAYS));
+const cityInput = $("cityInput");
+const suggest = $("suggestList");
+let suggestTimer = 0;
+let suggestTicket = 0;
 
-  const ensUrl = new URL("https://ensemble-api.open-meteo.com/v1/ensemble");
-  ensUrl.searchParams.set("latitude",  String(lat));
-  ensUrl.searchParams.set("longitude", String(lon));
-  ensUrl.searchParams.set("hourly", "cloud_cover,relative_humidity_2m,visibility");
-  ensUrl.searchParams.set("models", ENSEMBLE_MODEL);
-  ensUrl.searchParams.set("timezone", "auto");
-  ensUrl.searchParams.set("forecast_days", String(FORECAST_DAYS));
-
-  const [detRes, ensRes] = await Promise.all([fetch(detUrl), fetch(ensUrl)]);
-  if (!detRes.ok) throw new Error("Forecast failed: " + detRes.status);
-  if (!ensRes.ok) throw new Error("Ensemble failed: " + ensRes.status);
-  const [deterministic, ensemble] = await Promise.all([detRes.json(), ensRes.json()]);
-  return { deterministic, ensemble };
+// Also drops a suggestion request that is still under way.
+function closeSuggestions() {
+  clearTimeout(suggestTimer);
+  suggestTicket++;
+  suggest.classList.add("hide");
 }
 
-// ============================================================================
-// Predictions
-// ============================================================================
-
-// Sample offsets (minutes from event) spanning the ±25 min viewing window.
-// Scoring at multiple points inside the window and averaging removes the
-// hour-bucket-boundary artifact that made the single-hour snapshot flip-flop
-// with tiny forecast updates, while still reflecting genuine weather change
-// because both surrounding hourly samples feed every interpolation.
-const WINDOW_OFFSETS_MIN = [-25, -12.5, 0, 12.5, 25];
-// Triangular weights peaked at the event minute, ~3× edges. The peak minute
-// of the viewing experience matters more than ±25 min golden-hour edges.
-const WINDOW_WEIGHTS = [1, 2, 3, 2, 1];
-const WINDOW_WEIGHT_SUM = WINDOW_WEIGHTS.reduce((a, b) => a + b, 0);
-// Volatility coefficient: penalizes windows whose per-sample score jumps
-// around, suppressing "fake spike" wins where only one instant is vivid.
-// σ≈1 costs ~0.5 pt (negligible); a 40/45/70/96/68/44/39 spike with σ≈22
-// costs ~12 pts, enough to lose to a steady alternative.
-const VOLATILITY_K = 0.55;
-
-// Ensemble forecasting constants. Open-Meteo's ensemble API returns N perturbed
-// model runs ("members") per variable. Scoring each member separately and using
-// the median + IQR turns forecast disagreement into a real, physically grounded
-// uncertainty signal — replacing both the prior single-deterministic flapping
-// problem and the need for any hardcoded lead-time decay curve.
-const ENSEMBLE_MODEL = "gfs_seamless"; // 31 members, global, free.
-const FORECAST_DAYS = 3; // GFS skill is solid through ~72 h; longer horizons
-                         // were the dominant source of unstable scores.
-const SPREAD_SHRINK_DEN = 30;  // IQR (in score points) at which we hit max
-                               // regression of the displayed score toward 50.
-const SPREAD_SHRINK_MAX = 0.5; // Max regression toward 50 (wide spread).
-const LOWER_BOUND_K = 0.5;     // Multiplier on IQR for the "at-least" estimate
-                               // used to rank events for the top pick.
-const TOP_PICK_DEADBAND = 5;   // Points the challenger must beat the
-                               // incumbent's lower bound by, to flip top pick.
-const STABILITY_HIGH = 0.85;
-const STABILITY_MED  = 0.70;
-
-// Discover ensemble members in the hourly response. Each base variable appears
-// as the unsuffixed control plus `<base>_member01` ... `_memberNN`. Returns an
-// array of per-member views. `bases` maps short keys (used internally) to the
-// API variable names we care about for this caller.
-function discoverMembers(hourly, bases) {
-  const baseKeys = Object.keys(bases);
-  const probe = bases[baseKeys[0]];
-  const suffixes = [""]; // control member is unsuffixed
-  const re = new RegExp("^" + probe + "_member(\\d+)$");
-  for (const k of Object.keys(hourly)) {
-    const m = re.exec(k);
-    if (m) suffixes.push("_member" + m[1]);
-  }
-  const members = [];
-  for (const sfx of suffixes) {
-    const m = {};
-    let ok = true;
-    for (const key of baseKeys) {
-      const arr = hourly[bases[key] + sfx];
-      if (!arr) { ok = false; break; }
-      m[key] = arr;
-    }
-    if (ok) members.push(m);
-  }
-  return members;
+function chooseCity(result) {
+  const name = [result.name, result.admin1, result.country].filter(Boolean).join(", ");
+  closeSuggestions();
+  cityInput.value = name;
+  runForCoords(result.latitude, result.longitude, { name });
 }
 
-function buildPredictions({ deterministic, ensemble }) {
-  const detHt = deterministic.hourly.time.map(s => parseLocalISO(s).getTime());
-  const detMember = {
-    low:  deterministic.hourly.cloud_cover_low,
-    mid:  deterministic.hourly.cloud_cover_mid,
-    high: deterministic.hourly.cloud_cover_high,
-    rh:   deterministic.hourly.relative_humidity_2m,
-    vis:  deterministic.hourly.visibility,
-  };
-  const ensHt = ensemble.hourly.time.map(s => parseLocalISO(s).getTime());
-  const ensMembers = discoverMembers(ensemble.hourly, {
-    cloud: "cloud_cover",
-    rh:    "relative_humidity_2m",
-    vis:   "visibility",
-  });
-  const out = [];
-  const sr = deterministic.daily.sunrise;
-  const ss = deterministic.daily.sunset;
-  for (let i = 0; i < sr.length; i++) {
-    out.push(makeEvent("sunrise", sr[i], detHt, detMember, ensHt, ensMembers));
-    out.push(makeEvent("sunset",  ss[i], detHt, detMember, ensHt, ensMembers));
-  }
-  return out;
+async function suggestCities(query) {
+  const ticket = ++suggestTicket;
+  let results = [];
+  try { results = await geocode(query); } catch (_) { /* suggestions are optional */ }
+  if (ticket !== suggestTicket) return;
+  suggest.replaceChildren(...results.map(r => {
+    const li = document.createElement("li");
+    li.textContent = [r.name, r.admin1, r.country].filter(Boolean).join(", ");
+    li.addEventListener("click", () => chooseCity(r));
+    return li;
+  }));
+  suggest.classList.toggle("hide", !results.length);
 }
 
-// Run the existing windowed-scoring (5 offsets × triangular weights × volatility
-// penalty) on a single ensemble member. Behavior is identical to the prior
-// makeEvent inner loop — this is just lifted out so we can call it 31× per
-// event and aggregate across members below.
-function scoreOneMember(eventMs, htMs, m) {
-  const n = WINDOW_OFFSETS_MIN.length;
-  const sampleScores = new Array(n);
-  const partsSum = { low: 0, mid: 0, high: 0, hum: 0, vis: 0 };
-  const rawSum = { low: 0, mid: 0, high: 0, rh: 0, vis: 0 };
-  const rawCnt = { low: 0, mid: 0, high: 0, rh: 0, vis: 0 };
-  let weightedScoreSum = 0;
-  for (let k = 0; k < n; k++) {
-    const off = WINDOW_OFFSETS_MIN[k];
-    const w = WINDOW_WEIGHTS[k];
-    const { i0, i1, f } = interpIndex(htMs, eventMs + off * 60000);
-    const lowV  = interpAt(m.low,  i0, i1, f);
-    const midV  = interpAt(m.mid,  i0, i1, f);
-    const highV = interpAt(m.high, i0, i1, f);
-    const rhV   = interpAt(m.rh,   i0, i1, f);
-    const visV  = interpAt(m.vis,  i0, i1, f);
-    const p = {
-      low:  lowCloudScore(lowV ?? 0),
-      mid:  midCloudScore(midV ?? 0),
-      high: highCloudScore(highV ?? 0),
-      hum:  humidityScore(rhV ?? 50),
-      vis:  visibilityScore(visV ?? 15000),
-    };
-    sampleScores[k] = combinedScoreRaw(p);
-    weightedScoreSum += sampleScores[k] * w;
-    partsSum.low  += p.low  * w;
-    partsSum.mid  += p.mid  * w;
-    partsSum.high += p.high * w;
-    partsSum.hum  += p.hum  * w;
-    partsSum.vis  += p.vis  * w;
-    if (lowV  != null) { rawSum.low  += lowV;  rawCnt.low++;  }
-    if (midV  != null) { rawSum.mid  += midV;  rawCnt.mid++;  }
-    if (highV != null) { rawSum.high += highV; rawCnt.high++; }
-    if (rhV   != null) { rawSum.rh   += rhV;   rawCnt.rh++;   }
-    if (visV  != null) { rawSum.vis  += visV;  rawCnt.vis++;  }
-  }
-  const weightedMean = weightedScoreSum / WINDOW_WEIGHT_SUM;
-  const mean = sampleScores.reduce((a, b) => a + b, 0) / n;
-  let varSum = 0;
-  for (const s of sampleScores) varSum += (s - mean) * (s - mean);
-  const volatility = Math.sqrt(varSum / n);
-  const score = Math.max(0, Math.min(100, weightedMean - VOLATILITY_K * volatility));
-  const parts = {
-    low:  partsSum.low  / WINDOW_WEIGHT_SUM,
-    mid:  partsSum.mid  / WINDOW_WEIGHT_SUM,
-    high: partsSum.high / WINDOW_WEIGHT_SUM,
-    hum:  partsSum.hum  / WINDOW_WEIGHT_SUM,
-    vis:  partsSum.vis  / WINDOW_WEIGHT_SUM,
-  };
-  const avg = (s, c) => (c > 0 ? s / c : null);
-  const raw = {
-    low:  avg(rawSum.low,  rawCnt.low),
-    mid:  avg(rawSum.mid,  rawCnt.mid),
-    high: avg(rawSum.high, rawCnt.high),
-    rh:   avg(rawSum.rh,   rawCnt.rh),
-    vis:  avg(rawSum.vis,  rawCnt.vis),
-  };
-  return { score, parts, raw };
-}
-
-// Linear-interpolated quantile of a sorted ascending array.
-function quantile(sorted, q) {
-  if (sorted.length === 0) return 0;
-  if (sorted.length === 1) return sorted[0];
-  const idx = (sorted.length - 1) * q;
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
-
-// Bell-curve over total cloud cover, mirroring the layered "some clouds, not
-// too many" intuition — used only to give ensemble members something to
-// disagree about. Not the displayed score.
-function totalCloudScoreProxy(cc) { return bell(cc, 50, 25); }
-
-// Score a single ensemble member with the proxy formula. Same ±25 min window
-// + triangular weighting as the layered scoring, so the disagreement we
-// measure is at the "viewing experience" timescale, not raw hour buckets.
-function proxyScoreOneMember(eventMs, htMs, m) {
-  const n = WINDOW_OFFSETS_MIN.length;
-  let weightedScoreSum = 0;
-  for (let k = 0; k < n; k++) {
-    const off = WINDOW_OFFSETS_MIN[k];
-    const w   = WINDOW_WEIGHTS[k];
-    const { i0, i1, f } = interpIndex(htMs, eventMs + off * 60000);
-    const ccV  = interpAt(m.cloud, i0, i1, f);
-    const rhV  = interpAt(m.rh,    i0, i1, f);
-    const visV = interpAt(m.vis,   i0, i1, f);
-    const s = totalCloudScoreProxy(ccV ?? 50) * 0.60
-            + humidityScore(rhV ?? 50)        * 0.25
-            + visibilityScore(visV ?? 15000)  * 0.15;
-    weightedScoreSum += s * w;
-  }
-  return Math.max(0, Math.min(100, weightedScoreSum / WINDOW_WEIGHT_SUM));
-}
-
-function makeEvent(kind, iso, detHt, detMember, ensHt, ensMembers) {
-  const eventMs = parseLocalISO(iso).getTime();
-
-  // Color potential: the layered, physically grounded score from the
-  // deterministic forecast. Same math as before — the score formula and the
-  // ±25 min windowed averaging both unchanged.
-  const det = scoreOneMember(eventMs, detHt, detMember);
-  const colorPotential = Math.round(Math.max(0, Math.min(100, det.score)));
-
-  // Confidence: spread across ensemble members of a proxy score that uses
-  // total cloud cover (since ensemble products don't expose layered clouds).
-  // IQR is robust to outlier members — one weird run can't move it.
-  let iqr = 0;
-  if (ensMembers.length > 1) {
-    const proxy = ensMembers.map(m => proxyScoreOneMember(eventMs, ensHt, m));
-    const sorted = proxy.slice().sort((a, b) => a - b);
-    iqr = quantile(sorted, 0.75) - quantile(sorted, 0.25);
-  }
-  const confidence = 1 - Math.min(iqr / SPREAD_SHRINK_DEN, SPREAD_SHRINK_MAX);
-
-  // Planning score: shrink the color potential toward 50 by the confidence.
-  // Wide ensemble disagreement → display pulls toward neutral so the user
-  // doesn't plan around a fragile spike. Tight agreement → full strength.
-  const planningScore = Math.round(
-    Math.max(0, Math.min(100, 50 + (colorPotential - 50) * confidence))
-  );
-
-  return {
-    kind, iso, date: parseLocalISO(iso),
-    score: planningScore,
-    colorPotential,
-    confidence,
-    iqr,
-    parts: det.parts,
-    raw:   det.raw,
-  };
-}
-
-function eventWindow(dt) {
-  const a = new Date(dt.getTime() - 25 * 60 * 1000);
-  const b = new Date(dt.getTime() + 25 * 60 * 1000);
-  return `${formatTime(a)} – ${formatTime(b)}`;
-}
-
-// ============================================================================
-// Rendering
-// ============================================================================
-
-const $ = (id) => document.getElementById(id);
-const lastState = { events: null, placeLabel: "", topPickKey: null };
-
-function setStatus(msg, isErr=false) {
-  const el = $("status");
-  el.textContent = msg || "";
-  el.className = "status" + (isErr ? " err" : "");
-  if (el.dataset.i18nKey) delete el.dataset.i18nKey;
-}
-
-function renderPlace(label) {
-  lastState.placeLabel = label || "";
-  $("place").innerHTML = label ? t("place.forecast", label) : "";
-}
-
-function stabilityFor(confidence) {
-  if (confidence >= STABILITY_HIGH) return { key: "stability.high",   cls: "s-high" };
-  if (confidence >= STABILITY_MED)  return { key: "stability.medium", cls: "s-med"  };
-  return { key: "stability.low", cls: "s-low" };
-}
-
-function renderDiagnostics(e) {
-  const s = stabilityFor(e.confidence);
-  return `${t("meta.colorPotential")}: <b>${e.colorPotential}</b> · ${t("meta.stability")}: <span class="stability-tag ${s.cls}">${t(s.key)}</span>`;
-}
-
-function lowerBound(e) { return e.colorPotential - LOWER_BOUND_K * e.iqr; }
-
-function renderTopPick(events) {
-  const cutoff = Date.now() - 30 * 60 * 1000;
-  const future = events.filter(e => e.date.getTime() >= cutoff);
-  if (future.length === 0) { $("topPick").classList.add("hide"); return; }
-  const challenger = future.reduce((a, b) => (lowerBound(b) > lowerBound(a) ? b : a));
-  let best = challenger;
-  if (lastState.topPickKey) {
-    const incumbent = future.find(e => (e.kind + "|" + e.iso) === lastState.topPickKey);
-    if (incumbent && lowerBound(challenger) - lowerBound(incumbent) < TOP_PICK_DEADBAND) {
-      best = incumbent;
-    }
-  }
-  lastState.topPickKey = best.kind + "|" + best.iso;
-  const q = qualityLabel(best.score);
-  const head = best.kind === "sunset" ? t("top.sunset") : t("top.sunrise");
-  $("topWhen").textContent = `${head} • ${formatDay(best.date)}`;
-  $("topScore").textContent = best.score;
-  $("topQuality").textContent = t(q.key).toLowerCase();
-  $("topRange").textContent = t("top.range", eventWindow(best.date), formatTime(best.date));
-  $("topDiag").innerHTML = renderDiagnostics(best);
-  $("topPick").classList.remove("hide");
-}
-
-function renderGrid(events) {
-  const grid = $("grid");
-  grid.innerHTML = "";
-  const byDay = new Map();
-  for (const e of events) {
-    const key = e.date.toDateString();
-    if (!byDay.has(key)) byDay.set(key, []);
-    byDay.get(key).push(e);
-  }
-  for (const [, dayEvents] of byDay) {
-    const card = document.createElement("div");
-    card.className = "card";
-    const dayLabel = shortDay(dayEvents[0].date);
-    card.innerHTML = `
-      <h3>${dayLabel}</h3>
-      <div class="day">${t("day.subtitle")}</div>
-    `;
-    for (const e of dayEvents) {
-      const q = qualityLabel(e.score);
-      const icon = e.kind === "sunset" ? "🌇" : "🌅";
-      const div = document.createElement("div");
-      div.innerHTML = `
-        <div class="event">
-          <div>
-            <div class="time">${icon} ${formatTime(e.date)}</div>
-            <span class="quality-tag ${q.cls}">${t(q.key)}</span>
-          </div>
-          <div class="score" title="${t("score.title")}">${e.score}</div>
-        </div>
-        <div class="bar"><span style="width:${e.score}%"></span></div>
-        <div class="diag">${renderDiagnostics(e)}</div>
-        <div class="meta">
-          <b>${t("meta.window")}:</b> ${eventWindow(e.date)}<br/>
-          <b>${t("meta.clouds")}:</b> ${t("meta.cloudLow")} ${fmtPct(e.raw.low)} · ${t("meta.cloudMid")} ${fmtPct(e.raw.mid)} · ${t("meta.cloudHigh")} ${fmtPct(e.raw.high)}<br/>
-          <b>${t("meta.humidity")}:</b> ${fmtPct(e.raw.rh)} · <b>${t("meta.visibility")}:</b> ${fmtKm(e.raw.vis)}
-        </div>
-      `;
-      card.appendChild(div);
-    }
-    grid.appendChild(card);
-  }
-}
-
-function fmtPct(v) { return v == null ? "–" : `${Math.round(v)}%`; }
-function fmtKm(m)  { return m == null ? "–" : `${(m/1000).toFixed(1)} km`; }
-
-// ============================================================================
-// Flow
-// ============================================================================
-
-async function runForCoords(lat, lon, label) {
+async function searchCity() {
+  const query = cityInput.value.trim();
+  closeSuggestions();
+  if (!query) { setStatus("status.typeCity", { isErr: true }); return; }
+  const ticket = takeTicket();
+  setStatus("status.lookup");
   try {
-    setStatus(t("status.fetching"));
-    renderPlace(label);
-    const fc = await fetchForecast(lat, lon);
-    const events = buildPredictions(fc);
-    lastState.events = events;
-    renderTopPick(events);
-    renderGrid(events);
-    setStatus("");
+    const results = await geocode(query);
+    if (ticket !== latestTicket) return;
+    if (results.length) chooseCity(results[0]);
+    else setStatus("status.noMatch", { args: [query], isErr: true });
   } catch (e) {
-    console.error(e);
-    setStatus(t("status.loadFail", e.message), true);
+    if (ticket === latestTicket) setStatus("status.searchFail", { args: [e.message], isErr: true });
   }
 }
 
-// ---- Language dropdown ----
-(function buildLangSelect() {
-  const sel = $("langSelect");
-  for (const l of LANGS) {
-    const opt = document.createElement("option");
-    opt.value = l.code;
-    opt.textContent = l.label;
-    sel.appendChild(opt);
-  }
-  sel.addEventListener("change", () => setLanguage(sel.value));
-})();
-
-// ---- Geolocation ----
-$("geoBtn").addEventListener("click", () => {
-  if (!navigator.geolocation) { setStatus(t("status.noGeo"), true); return; }
-  setStatus(t("status.askLocation"));
+function useMyLocation() {
+  if (!navigator.geolocation) { setStatus("status.noGeo", { isErr: true }); return; }
+  const ticket = takeTicket();
+  setStatus("status.askLocation");
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const { latitude, longitude } = pos.coords;
-      const lat = latitude.toFixed(2) + "°";
-      const lon = longitude.toFixed(2) + "°";
-      runForCoords(latitude, longitude, t("place.yourLocation", lat, lon));
+    ({ coords }) => {
+      if (ticket !== latestTicket) return;
+      // About 1 km: plenty for a forecast, and nothing more precise is sent or stored.
+      const lat = Math.round(coords.latitude * 100) / 100, lon = Math.round(coords.longitude * 100) / 100;
+      runForCoords(lat, lon, { lat, lon });
     },
-    () => { setStatus(t("status.denied"), true); },
+    () => { if (ticket === latestTicket) setStatus("status.denied", { isErr: true }); },
     { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
   );
-});
+}
 
-// ---- Search ----
-const cityInput = $("cityInput");
-const suggest   = $("suggestList");
-let suggestTimer = 0;
+// ============================================================================
+// Events and start
+// ============================================================================
 
 cityInput.addEventListener("input", () => {
-  const q = cityInput.value.trim();
-  clearTimeout(suggestTimer);
-  if (q.length < 2) { suggest.classList.add("hide"); return; }
-  suggestTimer = setTimeout(async () => {
-    try {
-      const results = await geocode(q);
-      if (!results.length) { suggest.classList.add("hide"); return; }
-      suggest.innerHTML = "";
-      for (const r of results) {
-        const li = document.createElement("li");
-        li.textContent = [r.name, r.admin1, r.country].filter(Boolean).join(", ");
-        li.addEventListener("click", () => {
-          cityInput.value = li.textContent;
-          suggest.classList.add("hide");
-          runForCoords(r.latitude, r.longitude, li.textContent);
-        });
-        suggest.appendChild(li);
-      }
-      suggest.classList.remove("hide");
-    } catch (_) {
-      suggest.classList.add("hide");
-    }
-  }, 220);
+  closeSuggestions();
+  const query = cityInput.value.trim();
+  if (query.length >= 2) suggestTimer = setTimeout(() => suggestCities(query), 220);
 });
-
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".suggestions")) suggest.classList.add("hide");
-});
-
-$("searchBtn").addEventListener("click", async () => {
-  const q = cityInput.value.trim();
-  if (!q) { setStatus(t("status.typeCity"), true); return; }
-  try {
-    setStatus(t("status.lookup"));
-    const results = await geocode(q);
-    if (!results.length) { setStatus(t("status.noMatch", q), true); return; }
-    const r = results[0];
-    const label = [r.name, r.admin1, r.country].filter(Boolean).join(", ");
-    cityInput.value = label;
-    runForCoords(r.latitude, r.longitude, label);
-  } catch (e) {
-    setStatus(t("status.searchFail", e.message), true);
-  }
-});
-
 cityInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); $("searchBtn").click(); }
+  if (e.key === "Enter") { e.preventDefault(); searchCity(); }
+  if (e.key === "Escape") closeSuggestions();
 });
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".suggestions")) closeSuggestions();
+});
+$("searchBtn").addEventListener("click", searchCity);
+$("geoBtn").addEventListener("click", useMyLocation);
+$("strip").addEventListener("click", (e) => {
+  const column = e.target.closest(".col");
+  if (column) showEvent(column.dataset.key);
+});
+$("langSelect").append(...LANGS.map(l => new Option(l.label, l.code)));
+$("langSelect").addEventListener("change", (e) => setLanguage(e.target.value));
 
-// ============================================================================
-// Init
-// ============================================================================
+setInterval(refreshClock, 60000);
+document.addEventListener("visibilitychange", refreshClock);
 
 currentLang = detectInitialLang();
 $("langSelect").value = currentLang;
 applyI18nStatic();
-setStatus(t("status.start"));
-$("status").dataset.i18nKey = "status.start";
+render();
+restorePlace();
 </script>
 </body>
 </html>
